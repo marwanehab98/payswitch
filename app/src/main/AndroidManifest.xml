@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Normal install-time permission (no runtime prompt) to query default NFC payment app -->
+    <uses-permission android:name="android.permission.NFC" />
+
+    <!-- Package visibility queries for settings intents and NFC card-emulation services -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.NFC_PAYMENT_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_DEFAULT_APPS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.NFC_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.nfc.cardemulation.action.OFF_HOST_APDU_SERVICE" />
+        </intent>
+        <package android:name="com.google.android.apps.walletnfcrel" />
+        <package android:name="com.google.android.gms" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Wallet.Preferences">
+
+        <!-- Main App Launcher & Quick Settings Tile Long-Press target -->
+        <activity
+            android:name=".WalletPreferencesActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.Wallet.Preferences">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Dedicated Lock Screen / App Shortcut trampoline with pure monochrome SystemUI icon -->
+        <activity
+            android:name=".LockScreenWalletActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@drawable/ic_wallet_monochrome"
+            android:label="@string/app_name"
+            android:noHistory="true"
+            android:roundIcon="@drawable/ic_wallet_monochrome"
+            android:theme="@style/Theme.Wallet.Transparent" />
+
+        <!-- Native Quick Settings Tile (monochrome icon + native shade collapse via startActivityAndCollapse) -->
+        <service
+            android:name=".WalletTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_wallet_monochrome"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="false" />
+        </service>
+
+    </application>
+</manifest>

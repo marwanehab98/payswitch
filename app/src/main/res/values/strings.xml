@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PaySwitch</string>
+    <string name="tile_subtitle_nfc">NFC</string>
+    <string name="tile_subtitle_defaults">Default apps</string>
+
+    <string name="shortcut_nfc_short">NFC payments</string>
+    <string name="shortcut_nfc_long">Open NFC &amp; contactless payments</string>
+    <string name="shortcut_defaults_short">Default apps</string>
+    <string name="shortcut_defaults_long">Open default apps</string>
+</resources>

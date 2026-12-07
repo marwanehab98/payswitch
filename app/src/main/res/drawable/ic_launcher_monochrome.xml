@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Matching overlapping dual-card monochrome themed icon optically scaled for Pixel launcher -->
+    <group
+        android:scaleX="2.1"
+        android:scaleY="2.1"
+        android:translateX="28.8"
+        android:translateY="28.8">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M5,4 H14 A2.5,2.5 0 0 1 16.5,6.5 V8.5 H11 A4,4 0 0 0 7,12.5 V14.5 H5 A2.5,2.5 0 0 1 2.5,12 V6.5 A2.5,2.5 0 0 1 5,4 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M11,10 H19 A2.5,2.5 0 0 1 21.5,12.5 V17.5 A2.5,2.5 0 0 1 19,20 H11 A2.5,2.5 0 0 1 8.5,17.5 V12.5 A2.5,2.5 0 0 1 11,10 Z M15.3,15.6 H18.5 A0.9,0.9 0 0 1 18.5,17.4 H15.3 A0.9,0.9 0 0 1 15.3,15.6 Z" />
+    </group>
+</vector>

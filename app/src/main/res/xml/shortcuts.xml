@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_nfc"
+        android:shortcutId="shortcut_nfc"
+        android:shortcutLongLabel="@string/shortcut_nfc_long"
+        android:shortcutShortLabel="@string/shortcut_nfc_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.wallet.shortcut.LockScreenWalletActivity"
+            android:targetPackage="com.wallet.shortcut">
+            <extra
+                android:name="com.wallet.shortcut.EXTRA_TARGET"
+                android:value="nfc_payments" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_defaults"
+        android:shortcutId="shortcut_defaults"
+        android:shortcutLongLabel="@string/shortcut_defaults_long"
+        android:shortcutShortLabel="@string/shortcut_defaults_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.wallet.shortcut.LockScreenWalletActivity"
+            android:targetPackage="com.wallet.shortcut">
+            <extra
+                android:name="com.wallet.shortcut.EXTRA_TARGET"
+                android:value="default_apps" />
+        </intent>
+    </shortcut>
+</shortcuts>

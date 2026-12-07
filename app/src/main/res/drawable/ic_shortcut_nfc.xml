@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Clean open Material contactless waves glyph matching SystemUI lock screen optical weight -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7.5,9.2 A4.6,4.6 0 0 1 7.5,14.8"
+        android:strokeColor="@color/shortcut_icon_tint"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M11.1,6.8 A8.4,8.4 0 0 1 11.1,17.2"
+        android:strokeColor="@color/shortcut_icon_tint"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14.8,4.4 A12.2,12.2 0 0 1 14.8,19.6"
+        android:strokeColor="@color/shortcut_icon_tint"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+</vector>
