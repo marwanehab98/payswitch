@@ -165,7 +165,7 @@ class WalletPreferencesActivity : ComponentActivity() {
                             Toast.makeText(this, "No transactions to export yet", Toast.LENGTH_SHORT).show()
                         } else {
                             val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                            exportCsvLauncher.launch("payswitch-transactions-$stamp.csv")
+                            exportCsvLauncher.launch("tap-and-pay-transactions-$stamp.csv")
                         }
                     },
                     onAddManualTransaction = { merchant, amountMinor, currency, category, note ->

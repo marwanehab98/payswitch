@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PaySwitch</string>
+    <string name="app_name">Tap &amp; Pay</string>
     <string name="tile_subtitle_nfc">NFC</string>
     <string name="tile_subtitle_defaults">Default apps</string>
 

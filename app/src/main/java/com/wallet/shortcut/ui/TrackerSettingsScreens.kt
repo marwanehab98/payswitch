@@ -80,63 +80,77 @@ internal fun TrackedAppsSubScreen(
     val walletApps = remember(filtered) { filtered.filter { it.isDetectedWallet } }
     val otherApps = remember(filtered) { filtered.filterNot { it.isDetectedWallet } }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pageBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        SubScreenTopBar(
-            title = "Tracked apps",
-            subtitle = "Choose which apps PaySwitch listens to for purchase alerts",
-            cardBackground = cardBackground,
-            backTag = "button_tracked_back",
-            onBack = onBack
-        )
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search bank or wallet apps…") },
-            singleLine = true,
-            shape = RoundedCornerShape(50),
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag("input_search_tracked_apps")
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            SubScreenTopBar(
+                title = "Tracked apps",
+                subtitle = "Choose which apps Tap & Pay listens to for purchase alerts",
+                cardBackground = cardBackground,
+                backTag = "button_tracked_back",
+                onBack = onBack
+            )
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search bank or wallet apps…") },
+                singleLine = true,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("input_search_tracked_apps")
+            )
+
+            if (walletApps.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SectionHeader("Detected wallet apps")
+                    walletApps.forEachIndexed { index, app ->
+                        TrackedAppToggleRow(
+                            app = app,
+                            shape = groupItemShape(index, walletApps.size),
+                            cardBackground = cardBackground,
+                            onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
+                        )
+                    }
+                }
+            }
+
+            if (otherApps.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SectionHeader("Other installed apps")
+                    otherApps.forEachIndexed { index, app ->
+                        TrackedAppToggleRow(
+                            app = app,
+                            shape = groupItemShape(index, otherApps.size),
+                            cardBackground = cardBackground,
+                            onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
+                        )
+                    }
+                }
+            }
+        }
+
+        TopEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.TopCenter)
         )
-
-        if (walletApps.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SectionHeader("Detected wallet apps")
-                walletApps.forEachIndexed { index, app ->
-                    TrackedAppToggleRow(
-                        app = app,
-                        shape = groupItemShape(index, walletApps.size),
-                        cardBackground = cardBackground,
-                        onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
-                    )
-                }
-            }
-        }
-
-        if (otherApps.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SectionHeader("Other installed apps")
-                otherApps.forEachIndexed { index, app ->
-                    TrackedAppToggleRow(
-                        app = app,
-                        shape = groupItemShape(index, otherApps.size),
-                        cardBackground = cardBackground,
-                        onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
-                    )
-                }
-            }
-        }
+        BottomEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -150,79 +164,93 @@ internal fun RawNotificationsSubScreen(
 ) {
     var showTestDialog by remember { mutableStateOf(false) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pageBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        SubScreenTopBar(
-            title = "Captured notifications",
-            subtitle = "Inspect recent notifications or test Gemini Nano parsing",
-            cardBackground = cardBackground,
-            backTag = "button_raw_back",
-            onBack = onBack
-        )
-
-        FilledTonalButton(
-            onClick = { showTestDialog = true },
-            shape = RoundedCornerShape(50),
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag("button_open_test_parser")
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_sparkle_monochrome),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
+            SubScreenTopBar(
+                title = "Captured notifications",
+                subtitle = "Inspect recent notifications or test Gemini Nano parsing",
+                cardBackground = cardBackground,
+                backTag = "button_raw_back",
+                onBack = onBack
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Test on-device parser")
+
+            FilledTonalButton(
+                onClick = { showTestDialog = true },
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("button_open_test_parser")
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sparkle_monochrome),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Test on-device parser")
+            }
+
+            if (rawNotifications.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = singleGroupShape(),
+                    color = cardBackground
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "No captured notifications yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "When a tracked wallet or bank app posts an alert, it will appear here with its parse status.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SectionHeader("Recent (${rawNotifications.size})")
+                    rawNotifications.forEachIndexed { index, item ->
+                        RawNotificationRow(
+                            item = item,
+                            shape = groupItemShape(index, rawNotifications.size),
+                            cardBackground = cardBackground
+                        )
+                    }
+                }
+            }
         }
 
-        if (rawNotifications.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = singleGroupShape(),
-                color = cardBackground
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "No captured notifications yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "When a tracked wallet or bank app posts an alert, it will appear here with its parse status.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SectionHeader("Recent (${rawNotifications.size})")
-                rawNotifications.forEachIndexed { index, item ->
-                    RawNotificationRow(
-                        item = item,
-                        shape = groupItemShape(index, rawNotifications.size),
-                        cardBackground = cardBackground
-                    )
-                }
-            }
-        }
+        TopEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        BottomEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     if (showTestDialog) {

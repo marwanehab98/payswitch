@@ -25,12 +25,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -97,7 +101,7 @@ enum class WalletTab(
     @param:DrawableRes val iconRes: Int,
     val tag: String
 ) {
-    WALLET("Home", "PaySwitch", R.drawable.ic_wallet_monochrome, "tab_wallet"),
+    WALLET("Home", "Tap & Pay", R.drawable.ic_wallet_monochrome, "tab_wallet"),
     ACTIVITY("Activity", "Activity", R.drawable.ic_receipt_monochrome, "tab_activity"),
     SETTINGS("Settings", "Settings", R.drawable.ic_settings_monochrome, "tab_settings")
 }
@@ -412,8 +416,8 @@ private fun MainTabbedScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(top = 28.dp, bottom = 116.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -497,6 +501,12 @@ private fun MainTabbedScreen(
                 }
             }
         }
+
+        // Subtle top gradient scrim so scrolling cards fade gracefully behind the status bar
+        TopEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         // Subtle gradient scrim so scrolling cards fade gracefully behind the floating dock
         Box(
@@ -604,116 +614,130 @@ private fun ManageWalletAppsScreen(
     onBack: () -> Unit,
     onToggleWalletApp: (String, Boolean) -> Unit
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(pageBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Sub-page top bar with expressive circular tonal back button
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Surface(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .testTag("button_manage_back"),
-                shape = CircleShape,
-                color = cardBackground,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = "Back",
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column {
-                Text(
-                    text = "Manage wallet apps",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Choose which detected apps appear on the Home tab",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        if (walletApps.isEmpty()) {
-            Surface(
+            // Sub-page top bar with expressive circular tonal back button
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("empty_wallet_apps"),
-                shape = singleGroupShape(),
-                color = cardBackground
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Surface(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onBack)
+                        .testTag("button_manage_back"),
+                    shape = CircleShape,
+                    color = cardBackground,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
-                    IconBadge(
-                        iconRes = R.drawable.ic_wallet_monochrome,
-                        containerColor = MaterialTheme.colorScheme.primaryFixed,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryFixed
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = "Back",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column {
                     Text(
-                        text = "No wallet apps found",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Manage wallet apps",
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Installed bank Tap & Pay apps and Google Wallet will appear here automatically.",
+                        text = "Choose which detected apps appear on the Home tab",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SectionHeader("Installed NFC & wallet apps")
 
-                walletApps.forEachIndexed { index, app ->
-                    val baseSubtitle = when {
-                        app.isGoogleWallet -> "Google Wallet · Passes & tickets"
-                        app.isPaymentCategory -> "Payment wallet"
-                        else -> "NFC service"
+            if (walletApps.isEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("empty_wallet_apps"),
+                    shape = singleGroupShape(),
+                    color = cardBackground
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconBadge(
+                            iconRes = R.drawable.ic_wallet_monochrome,
+                            containerColor = MaterialTheme.colorScheme.primaryFixed,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryFixed
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "No wallet apps found",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Installed bank Tap & Pay apps and Google Wallet will appear here automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
-                    val subtitle = if (app.isDefault) "$baseSubtitle · Default" else baseSubtitle
-                    ManageWalletAppToggleRow(
-                        app = app,
-                        subtitle = subtitle,
-                        shape = groupItemShape(index, walletApps.size),
-                        cardBackground = cardBackground,
-                        onToggle = { visible -> onToggleWalletApp(app.packageName, visible) }
-                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SectionHeader("Installed NFC & wallet apps")
+
+                    walletApps.forEachIndexed { index, app ->
+                        val baseSubtitle = when {
+                            app.isGoogleWallet -> "Google Wallet · Passes & tickets"
+                            app.isPaymentCategory -> "Payment wallet"
+                            else -> "NFC service"
+                        }
+                        val subtitle = if (app.isDefault) "$baseSubtitle · Default" else baseSubtitle
+                        ManageWalletAppToggleRow(
+                            app = app,
+                            subtitle = subtitle,
+                            shape = groupItemShape(index, walletApps.size),
+                            cardBackground = cardBackground,
+                            onToggle = { visible -> onToggleWalletApp(app.packageName, visible) }
+                        )
+                    }
                 }
             }
         }
+
+        TopEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        BottomEdgeFadeScrim(
+            pageBackground = pageBackground,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -1103,7 +1127,7 @@ private fun WalletSettingsTab(
 
             StaticInfoRow(
                 title = "Quick Settings tile",
-                subtitle = "Tap to open your default wallet · Long-press to open PaySwitch",
+                subtitle = "Tap to open your default wallet · Long-press to open Tap & Pay",
                 iconRes = R.drawable.ic_wallet_monochrome,
                 badgeContainer = MaterialTheme.colorScheme.tertiaryFixed,
                 badgeContent = MaterialTheme.colorScheme.onTertiaryFixed,
@@ -1123,7 +1147,7 @@ private fun WalletSettingsTab(
 
             StaticInfoRow(
                 title = "Pixel Quick Tap",
-                subtitle = "Settings → System → Gestures → Quick Tap → Open PaySwitch",
+                subtitle = "Settings → System → Gestures → Quick Tap → Open Tap & Pay",
                 iconRes = R.drawable.ic_touch_monochrome,
                 badgeContainer = MaterialTheme.colorScheme.primaryFixed,
                 badgeContent = MaterialTheme.colorScheme.onPrimaryFixed,
@@ -1742,3 +1766,47 @@ internal fun bottomGroupShape(): Shape = RoundedCornerShape(
 )
 
 internal fun singleGroupShape(): Shape = RoundedCornerShape(24.dp)
+
+@Composable
+internal fun TopEdgeFadeScrim(
+    pageBackground: Color,
+    modifier: Modifier = Modifier
+) {
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(statusBarHeight + 40.dp)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to pageBackground,
+                        0.50f to pageBackground.copy(alpha = 0.88f),
+                        1.0f to Color.Transparent
+                    )
+                )
+            )
+    )
+}
+
+@Composable
+internal fun BottomEdgeFadeScrim(
+    pageBackground: Color,
+    modifier: Modifier = Modifier
+) {
+    val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(navBarHeight + 36.dp)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.55f to pageBackground.copy(alpha = 0.88f),
+                        1.0f to pageBackground
+                    )
+                )
+            )
+    )
+}
