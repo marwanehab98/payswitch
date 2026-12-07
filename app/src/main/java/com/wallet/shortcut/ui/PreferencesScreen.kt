@@ -80,6 +80,14 @@ import com.wallet.shortcut.DiscoveredWalletApp
 import com.wallet.shortcut.R
 import com.wallet.shortcut.SwitchTarget
 import com.wallet.shortcut.WalletDiscoveryRepository
+import com.wallet.shortcut.data.AiParserStatus
+import com.wallet.shortcut.data.ParseSource
+import com.wallet.shortcut.data.ParsedTransactionCandidate
+import com.wallet.shortcut.data.RawNotificationRecord
+import com.wallet.shortcut.data.SpendingCategory
+import com.wallet.shortcut.data.TrackableAppOption
+import com.wallet.shortcut.data.TransactionRecord
+import com.wallet.shortcut.parser.TestParseResult
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
@@ -90,7 +98,15 @@ enum class WalletTab(
     val tag: String
 ) {
     WALLET("Home", "PaySwitch", R.drawable.ic_wallet_monochrome, "tab_wallet"),
+    ACTIVITY("Activity", "Activity", R.drawable.ic_receipt_monochrome, "tab_activity"),
     SETTINGS("Settings", "Settings", R.drawable.ic_settings_monochrome, "tab_settings")
+}
+
+private enum class SubScreen {
+    NONE,
+    MANAGE_WALLETS,
+    TRACKED_APPS,
+    RAW_NOTIFICATIONS
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -101,39 +117,67 @@ fun PreferencesScreen(
     onSelectTarget: (SwitchTarget) -> Unit,
     onOpenNow: () -> Unit,
     onOpenWalletApp: (String) -> Unit,
-    onToggleWalletApp: (String, Boolean) -> Unit
+    onToggleWalletApp: (String, Boolean) -> Unit,
+    transactions: List<TransactionRecord> = emptyList(),
+    rawNotifications: List<RawNotificationRecord> = emptyList(),
+    trackableApps: List<TrackableAppOption> = emptyList(),
+    notificationAccessEnabled: Boolean = false,
+    aiStatus: AiParserStatus = AiParserStatus.CHECKING,
+    aiStatusDetail: String? = null,
+    aiParserEnabled: Boolean = true,
+    syncProgressMessage: String? = null,
+    heuristicCount: Int = transactions.count {
+        it.parseSource == ParseSource.HEURISTIC && (!it.rawTitle.isNullOrBlank() || !it.rawBody.isNullOrBlank())
+    },
+    onOpenNotificationAccess: () -> Unit = {},
+    onToggleTrackedApp: (String, Boolean) -> Unit = { _, _ -> },
+    onToggleAiParser: (Boolean) -> Unit = {},
+    onDownloadAiModel: () -> Unit = {},
+    onReparseAllLocal: () -> Unit = {},
+    onExportCsv: () -> Unit = {},
+    onAddManualTransaction: (merchant: String, amountMinor: Long, currency: String, category: SpendingCategory, note: String?) -> Unit = { _, _, _, _, _ -> },
+    onUpdateTransaction: (TransactionRecord) -> Unit = {},
+    onDeleteTransaction: (Long) -> Unit = {},
+    onReparseTransaction: (TransactionRecord) -> Unit = {},
+    onTestParse: suspend (appLabel: String, title: String, body: String) -> TestParseResult = { _, _, _ ->
+        TestParseResult(
+            candidate = ParsedTransactionCandidate(isTransaction = false),
+            source = ParseSource.HEURISTIC,
+            diagnostic = "Not connected"
+        )
+    }
 ) {
     var activeTab by rememberSaveable { mutableStateOf(WalletTab.WALLET) }
-    var showManageApps by rememberSaveable { mutableStateOf(false) }
+    var activeSubScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     val darkTheme = isSystemInDarkTheme()
     val motionScheme = MaterialTheme.motionScheme
     val uiScope = rememberCoroutineScope()
 
-    val manageBackProgress = remember { Animatable(0f) }
-    var manageSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val subScreenBackProgress = remember { Animatable(0f) }
+    var subScreenSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
 
     val tabBackProgress = remember { Animatable(0f) }
     var tabSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
 
-    // Finger-tracking predictive back from Manage wallet apps -> Settings
-    PredictiveBackHandler(enabled = showManageApps) { progress ->
+    // Finger-tracking predictive back from Settings sub-screens -> Settings
+    PredictiveBackHandler(enabled = activeSubScreen != SubScreen.NONE) { progress ->
         try {
             progress.collect { backEvent ->
-                manageSwipeEdge = backEvent.swipeEdge
-                manageBackProgress.snapTo(backEvent.progress)
+                subScreenSwipeEdge = backEvent.swipeEdge
+                subScreenBackProgress.snapTo(backEvent.progress)
             }
-            showManageApps = false
-            manageBackProgress.snapTo(0f)
+            activeSubScreen = SubScreen.NONE
+            subScreenBackProgress.snapTo(0f)
         } catch (e: CancellationException) {
             uiScope.launch {
-                manageBackProgress.animateTo(0f, motionScheme.fastSpatialSpec())
+                subScreenBackProgress.animateTo(0f, motionScheme.fastSpatialSpec())
             }
             throw e
         }
     }
 
-    // Finger-tracking predictive back from Settings tab -> Home tab
-    PredictiveBackHandler(enabled = !showManageApps && activeTab == WalletTab.SETTINGS) { progress ->
+    // Finger-tracking predictive back from Activity or Settings tab -> Home tab
+    PredictiveBackHandler(enabled = activeSubScreen == SubScreen.NONE && activeTab != WalletTab.WALLET) { progress ->
         try {
             progress.collect { backEvent ->
                 tabSwipeEdge = backEvent.swipeEdge
@@ -162,9 +206,9 @@ fun PreferencesScreen(
             .fillMaxSize()
             .background(pageBackground)
     ) {
-        val peekProgress = manageBackProgress.value
-        // Reveal underlying Settings screen live during predictive back swipe from Manage apps
-        if (showManageApps && peekProgress > 0f) {
+        val peekProgress = subScreenBackProgress.value
+        // Reveal underlying Settings screen live during predictive back swipe from any sub-screen
+        if (activeSubScreen != SubScreen.NONE && peekProgress > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -178,13 +222,31 @@ fun PreferencesScreen(
                     activeTab = activeTab,
                     selectedTarget = selectedTarget,
                     walletApps = walletApps,
+                    transactions = transactions,
+                    rawNotifications = rawNotifications,
+                    trackableApps = trackableApps,
+                    notificationAccessEnabled = notificationAccessEnabled,
+                    aiStatus = aiStatus,
+                    aiStatusDetail = aiStatusDetail,
+                    aiParserEnabled = aiParserEnabled,
+                    syncProgressMessage = syncProgressMessage,
+                    heuristicCount = heuristicCount,
                     pageBackground = pageBackground,
                     cardBackground = cardBackground,
                     onSelectTab = { activeTab = it },
                     onSelectTarget = onSelectTarget,
                     onOpenNow = onOpenNow,
                     onOpenWalletApp = onOpenWalletApp,
-                    onOpenManageApps = { showManageApps = true }
+                    onOpenSubScreen = { activeSubScreen = it },
+                    onOpenNotificationAccess = onOpenNotificationAccess,
+                    onToggleAiParser = onToggleAiParser,
+                    onDownloadAiModel = onDownloadAiModel,
+                    onReparseAllLocal = onReparseAllLocal,
+                    onExportCsv = onExportCsv,
+                    onAddManualTransaction = onAddManualTransaction,
+                    onUpdateTransaction = onUpdateTransaction,
+                    onDeleteTransaction = onDeleteTransaction,
+                    onReparseTransaction = onReparseTransaction
                 )
                 Box(
                     modifier = Modifier
@@ -195,9 +257,9 @@ fun PreferencesScreen(
         }
 
         AnimatedContent(
-            targetState = showManageApps,
+            targetState = activeSubScreen,
             transitionSpec = {
-                if (targetState) {
+                if (targetState != SubScreen.NONE) {
                     (slideInHorizontally(motionScheme.fastSpatialSpec()) { it / 3 } +
                         fadeIn(motionScheme.fastEffectsSpec())) togetherWith
                         (slideOutHorizontally(motionScheme.fastSpatialSpec()) { -it / 6 } +
@@ -210,31 +272,51 @@ fun PreferencesScreen(
                 }
             },
             label = "screen_route"
-        ) { inManageScreen ->
-            if (inManageScreen) {
+        ) { subScreen ->
+            if (subScreen != SubScreen.NONE) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val p = manageBackProgress.value
+                            val p = subScreenBackProgress.value
                             if (p > 0f) {
                                 val scale = 1f - 0.10f * p
                                 scaleX = scale
                                 scaleY = scale
-                                val direction = if (manageSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                                val direction = if (subScreenSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
                                 translationX = direction * 28.dp.toPx() * p
                                 shape = RoundedCornerShape((p * 28f).dp)
                                 clip = true
                             }
                         }
                 ) {
-                    ManageWalletAppsScreen(
-                        walletApps = walletApps,
-                        pageBackground = pageBackground,
-                        cardBackground = cardBackground,
-                        onBack = { showManageApps = false },
-                        onToggleWalletApp = onToggleWalletApp
-                    )
+                    when (subScreen) {
+                        SubScreen.MANAGE_WALLETS -> ManageWalletAppsScreen(
+                            walletApps = walletApps,
+                            pageBackground = pageBackground,
+                            cardBackground = cardBackground,
+                            onBack = { activeSubScreen = SubScreen.NONE },
+                            onToggleWalletApp = onToggleWalletApp
+                        )
+
+                        SubScreen.TRACKED_APPS -> TrackedAppsSubScreen(
+                            apps = trackableApps,
+                            pageBackground = pageBackground,
+                            cardBackground = cardBackground,
+                            onBack = { activeSubScreen = SubScreen.NONE },
+                            onToggleTracked = onToggleTrackedApp
+                        )
+
+                        SubScreen.RAW_NOTIFICATIONS -> RawNotificationsSubScreen(
+                            rawNotifications = rawNotifications,
+                            pageBackground = pageBackground,
+                            cardBackground = cardBackground,
+                            onBack = { activeSubScreen = SubScreen.NONE },
+                            onTestParse = onTestParse
+                        )
+
+                        SubScreen.NONE -> Unit
+                    }
                 }
             } else {
                 Box(
@@ -256,13 +338,31 @@ fun PreferencesScreen(
                         activeTab = activeTab,
                         selectedTarget = selectedTarget,
                         walletApps = walletApps,
+                        transactions = transactions,
+                        rawNotifications = rawNotifications,
+                        trackableApps = trackableApps,
+                        notificationAccessEnabled = notificationAccessEnabled,
+                        aiStatus = aiStatus,
+                        aiStatusDetail = aiStatusDetail,
+                        aiParserEnabled = aiParserEnabled,
+                        syncProgressMessage = syncProgressMessage,
+                        heuristicCount = heuristicCount,
                         pageBackground = pageBackground,
                         cardBackground = cardBackground,
                         onSelectTab = { activeTab = it },
                         onSelectTarget = onSelectTarget,
                         onOpenNow = onOpenNow,
                         onOpenWalletApp = onOpenWalletApp,
-                        onOpenManageApps = { showManageApps = true }
+                        onOpenSubScreen = { activeSubScreen = it },
+                        onOpenNotificationAccess = onOpenNotificationAccess,
+                        onToggleAiParser = onToggleAiParser,
+                        onDownloadAiModel = onDownloadAiModel,
+                        onReparseAllLocal = onReparseAllLocal,
+                        onExportCsv = onExportCsv,
+                        onAddManualTransaction = onAddManualTransaction,
+                        onUpdateTransaction = onUpdateTransaction,
+                        onDeleteTransaction = onDeleteTransaction,
+                        onReparseTransaction = onReparseTransaction
                     )
                 }
             }
@@ -276,13 +376,31 @@ private fun MainTabbedScreen(
     activeTab: WalletTab,
     selectedTarget: SwitchTarget,
     walletApps: List<DiscoveredWalletApp>,
+    transactions: List<TransactionRecord>,
+    rawNotifications: List<RawNotificationRecord>,
+    trackableApps: List<TrackableAppOption>,
+    notificationAccessEnabled: Boolean,
+    aiStatus: AiParserStatus,
+    aiStatusDetail: String?,
+    aiParserEnabled: Boolean,
+    syncProgressMessage: String?,
+    heuristicCount: Int,
     pageBackground: Color,
     cardBackground: Color,
     onSelectTab: (WalletTab) -> Unit,
     onSelectTarget: (SwitchTarget) -> Unit,
     onOpenNow: () -> Unit,
     onOpenWalletApp: (String) -> Unit,
-    onOpenManageApps: () -> Unit
+    onOpenSubScreen: (SubScreen) -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onToggleAiParser: (Boolean) -> Unit,
+    onDownloadAiModel: () -> Unit,
+    onReparseAllLocal: () -> Unit,
+    onExportCsv: () -> Unit,
+    onAddManualTransaction: (merchant: String, amountMinor: Long, currency: String, category: SpendingCategory, note: String?) -> Unit,
+    onUpdateTransaction: (TransactionRecord) -> Unit,
+    onDeleteTransaction: (Long) -> Unit,
+    onReparseTransaction: (TransactionRecord) -> Unit
 ) {
     val motionScheme = MaterialTheme.motionScheme
 
@@ -339,13 +457,42 @@ private fun MainTabbedScreen(
                         onOpenWalletApp = onOpenWalletApp
                     )
 
+                    WalletTab.ACTIVITY -> ActivityTabContent(
+                        transactions = transactions,
+                        notificationAccessEnabled = notificationAccessEnabled,
+                        aiStatus = aiStatus,
+                        syncProgressMessage = syncProgressMessage,
+                        cardBackground = cardBackground,
+                        onOpenNotificationAccess = onOpenNotificationAccess,
+                        onDownloadAiModel = onDownloadAiModel,
+                        onAddManualTransaction = onAddManualTransaction,
+                        onUpdateTransaction = onUpdateTransaction,
+                        onDeleteTransaction = onDeleteTransaction,
+                        onReparseTransaction = onReparseTransaction
+                    )
+
                     WalletTab.SETTINGS -> WalletSettingsTab(
                         selectedTarget = selectedTarget,
                         totalWalletCount = walletApps.size,
                         visibleWalletCount = walletApps.count { it.isVisible },
+                        trackedAppCount = trackableApps.count { it.isTracked },
+                        rawNotificationCount = rawNotifications.size,
+                        transactionCount = transactions.size,
+                        notificationAccessEnabled = notificationAccessEnabled,
+                        aiStatus = aiStatus,
+                        aiStatusDetail = aiStatusDetail,
+                        aiParserEnabled = aiParserEnabled,
+                        heuristicCount = heuristicCount,
                         cardBackground = cardBackground,
                         onSelectTarget = onSelectTarget,
-                        onOpenManageApps = onOpenManageApps
+                        onOpenManageApps = { onOpenSubScreen(SubScreen.MANAGE_WALLETS) },
+                        onOpenNotificationAccess = onOpenNotificationAccess,
+                        onOpenTrackedApps = { onOpenSubScreen(SubScreen.TRACKED_APPS) },
+                        onToggleAiParser = onToggleAiParser,
+                        onDownloadAiModel = onDownloadAiModel,
+                        onReparseAllLocal = onReparseAllLocal,
+                        onOpenRawNotifications = { onOpenSubScreen(SubScreen.RAW_NOTIFICATIONS) },
+                        onExportCsv = onExportCsv
                     )
                 }
             }
@@ -738,9 +885,24 @@ private fun WalletSettingsTab(
     selectedTarget: SwitchTarget,
     totalWalletCount: Int,
     visibleWalletCount: Int,
+    trackedAppCount: Int,
+    rawNotificationCount: Int,
+    transactionCount: Int,
+    notificationAccessEnabled: Boolean,
+    aiStatus: AiParserStatus,
+    aiStatusDetail: String?,
+    aiParserEnabled: Boolean,
+    heuristicCount: Int,
     cardBackground: Color,
     onSelectTarget: (SwitchTarget) -> Unit,
-    onOpenManageApps: () -> Unit
+    onOpenManageApps: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenTrackedApps: () -> Unit,
+    onToggleAiParser: (Boolean) -> Unit,
+    onDownloadAiModel: () -> Unit,
+    onReparseAllLocal: () -> Unit,
+    onOpenRawNotifications: () -> Unit,
+    onExportCsv: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -800,7 +962,142 @@ private fun WalletSettingsTab(
             )
         }
 
-        // Group 3: Setup shortcuts
+        // Group 3: Spending tracker (offline notification capture + on-device Gemini Nano)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SectionHeader("Spending tracker")
+
+            val showDownloadRow = aiParserEnabled && aiStatus == AiParserStatus.DOWNLOADABLE
+            val showReparseRow = !showDownloadRow && aiParserEnabled &&
+                aiStatus == AiParserStatus.READY && heuristicCount > 0
+            val totalTrackerRows = 5 + if (showDownloadRow || showReparseRow) 1 else 0
+            var rowIndex = 0
+
+            GroupedActionRow(
+                title = "Notification access",
+                subtitle = if (notificationAccessEnabled) {
+                    "Enabled · Capturing alerts offline"
+                } else {
+                    "Not enabled · Tap to allow notification access"
+                },
+                iconRes = R.drawable.ic_notifications_monochrome,
+                badgeContainer = if (notificationAccessEnabled) {
+                    MaterialTheme.colorScheme.primaryFixed
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+                badgeContent = if (notificationAccessEnabled) {
+                    MaterialTheme.colorScheme.onPrimaryFixed
+                } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                },
+                trailingIconRes = R.drawable.ic_open_in_new,
+                shape = groupItemShape(rowIndex++, totalTrackerRows),
+                cardBackground = cardBackground,
+                tag = "row_notification_access",
+                onClick = onOpenNotificationAccess
+            )
+
+            GroupedActionRow(
+                title = "Tracked apps",
+                subtitle = when (trackedAppCount) {
+                    0 -> "No apps selected yet"
+                    1 -> "1 app tracked for purchase alerts"
+                    else -> "$trackedAppCount apps tracked for purchase alerts"
+                },
+                iconRes = R.drawable.ic_apps_monochrome,
+                badgeContainer = MaterialTheme.colorScheme.secondaryFixed,
+                badgeContent = MaterialTheme.colorScheme.onSecondaryFixed,
+                trailingIconRes = R.drawable.ic_chevron_right,
+                shape = groupItemShape(rowIndex++, totalTrackerRows),
+                cardBackground = cardBackground,
+                tag = "row_tracked_apps",
+                onClick = onOpenTrackedApps
+            )
+
+            val aiSubtitle = if (aiStatus == AiParserStatus.UNAVAILABLE && !aiStatusDetail.isNullOrBlank()) {
+                "${aiStatus.summary}\n$aiStatusDetail"
+            } else {
+                aiStatus.summary
+            }
+
+            GroupedToggleRow(
+                title = "On-device AI (Gemini Nano)",
+                subtitle = aiSubtitle,
+                iconRes = R.drawable.ic_sparkle_monochrome,
+                badgeContainer = MaterialTheme.colorScheme.tertiaryFixed,
+                badgeContent = MaterialTheme.colorScheme.onTertiaryFixed,
+                checked = aiParserEnabled,
+                shape = groupItemShape(rowIndex++, totalTrackerRows),
+                cardBackground = cardBackground,
+                rowTag = "row_ai_parser",
+                switchTag = "switch_ai_parser",
+                onCheckedChange = onToggleAiParser
+            )
+
+            if (showDownloadRow) {
+                GroupedActionRow(
+                    title = "Download Gemini Nano",
+                    subtitle = "Install on-device model via AICore for smarter parsing",
+                    iconRes = R.drawable.ic_download_monochrome,
+                    badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                    badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
+                    trailingIconRes = R.drawable.ic_chevron_right,
+                    shape = groupItemShape(rowIndex++, totalTrackerRows),
+                    cardBackground = cardBackground,
+                    tag = "row_download_ai",
+                    onClick = onDownloadAiModel
+                )
+            } else if (showReparseRow) {
+                GroupedActionRow(
+                    title = "Re-parse local transactions with AI",
+                    subtitle = "Upgrade $heuristicCount locally parsed transactions using Gemini Nano",
+                    iconRes = R.drawable.ic_refresh_monochrome,
+                    badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                    badgeContent = MaterialTheme.colorScheme.onPrimaryContainer,
+                    trailingIconRes = R.drawable.ic_chevron_right,
+                    shape = groupItemShape(rowIndex++, totalTrackerRows),
+                    cardBackground = cardBackground,
+                    tag = "row_reparse_all_local",
+                    onClick = onReparseAllLocal
+                )
+            }
+
+            GroupedActionRow(
+                title = "Captured notifications & test parser",
+                subtitle = when (rawNotificationCount) {
+                    0 -> "Inspect recent alerts or test Gemini Nano"
+                    1 -> "1 recent notification · Test parser"
+                    else -> "$rawNotificationCount recent notifications · Test parser"
+                },
+                iconRes = R.drawable.ic_receipt_monochrome,
+                badgeContainer = MaterialTheme.colorScheme.secondaryFixed,
+                badgeContent = MaterialTheme.colorScheme.onSecondaryFixed,
+                trailingIconRes = R.drawable.ic_chevron_right,
+                shape = groupItemShape(rowIndex++, totalTrackerRows),
+                cardBackground = cardBackground,
+                tag = "row_raw_notifications",
+                onClick = onOpenRawNotifications
+            )
+
+            GroupedActionRow(
+                title = "Export transactions (CSV)",
+                subtitle = when (transactionCount) {
+                    0 -> "No saved transactions yet"
+                    1 -> "1 transaction ready to export"
+                    else -> "$transactionCount transactions ready to export"
+                },
+                iconRes = R.drawable.ic_download_monochrome,
+                badgeContainer = MaterialTheme.colorScheme.primaryFixed,
+                badgeContent = MaterialTheme.colorScheme.onPrimaryFixed,
+                trailingIconRes = R.drawable.ic_open_in_new,
+                shape = groupItemShape(rowIndex, totalTrackerRows),
+                cardBackground = cardBackground,
+                tag = "row_export_csv",
+                onClick = onExportCsv
+            )
+        }
+
+        // Group 4: Setup shortcuts
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             SectionHeader("Shortcuts")
 
@@ -976,7 +1273,7 @@ private fun ManageWalletAppToggleRow(
 }
 
 @Composable
-private fun AppIconOrFallback(packageName: String) {
+internal fun AppIconOrFallback(packageName: String) {
     val context = LocalContext.current
     val bitmap = remember(packageName) {
         runCatching {
@@ -1115,7 +1412,7 @@ private fun FloatingWalletDock(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
+internal fun SectionHeader(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
@@ -1126,7 +1423,7 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun GroupedActionRow(
+internal fun GroupedActionRow(
     title: String,
     subtitle: String,
     @DrawableRes iconRes: Int,
@@ -1185,6 +1482,71 @@ private fun GroupedActionRow(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupedToggleRow(
+    title: String,
+    subtitle: String,
+    @DrawableRes iconRes: Int,
+    badgeContainer: Color,
+    badgeContent: Color,
+    checked: Boolean,
+    shape: Shape,
+    cardBackground: Color,
+    rowTag: String,
+    switchTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .testTag(rowTag),
+        shape = shape,
+        color = cardBackground,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconBadge(
+                iconRes = iconRes,
+                containerColor = badgeContainer,
+                contentColor = badgeContent
+            )
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(switchTag)
             )
         }
     }
@@ -1335,7 +1697,7 @@ private fun StaticInfoRow(
 }
 
 @Composable
-private fun IconBadge(
+internal fun IconBadge(
     @DrawableRes iconRes: Int,
     containerColor: Color,
     contentColor: Color
@@ -1356,27 +1718,27 @@ private fun IconBadge(
     }
 }
 
-private fun groupItemShape(index: Int, totalCount: Int): Shape = when {
+internal fun groupItemShape(index: Int, totalCount: Int): Shape = when {
     totalCount <= 1 -> singleGroupShape()
     index == 0 -> topGroupShape()
     index == totalCount - 1 -> bottomGroupShape()
     else -> middleGroupShape()
 }
 
-private fun topGroupShape(): Shape = RoundedCornerShape(
+internal fun topGroupShape(): Shape = RoundedCornerShape(
     topStart = 24.dp,
     topEnd = 24.dp,
     bottomStart = 6.dp,
     bottomEnd = 6.dp
 )
 
-private fun middleGroupShape(): Shape = RoundedCornerShape(6.dp)
+internal fun middleGroupShape(): Shape = RoundedCornerShape(6.dp)
 
-private fun bottomGroupShape(): Shape = RoundedCornerShape(
+internal fun bottomGroupShape(): Shape = RoundedCornerShape(
     topStart = 6.dp,
     topEnd = 6.dp,
     bottomStart = 24.dp,
     bottomEnd = 24.dp
 )
 
-private fun singleGroupShape(): Shape = RoundedCornerShape(24.dp)
+internal fun singleGroupShape(): Shape = RoundedCornerShape(24.dp)

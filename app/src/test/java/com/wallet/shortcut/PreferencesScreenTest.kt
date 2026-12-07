@@ -142,4 +142,69 @@ class PreferencesScreenTest {
         composeRule.onNodeWithTag("tab_wallet").performClick()
         composeRule.onNodeWithTag("wallet_app_com.cib.pay").assertDoesNotExist()
     }
+
+    @Test
+    fun activityTabDisplaysMonthlySummaryAndTransactionsAndTrackedAppsSubScreenWorks() {
+        var trackedApps by mutableStateOf(
+            listOf(
+                com.wallet.shortcut.data.TrackableAppOption(
+                    packageName = "com.cib.pay",
+                    label = "CIB Pay",
+                    isDetectedWallet = true,
+                    isTracked = true
+                )
+            )
+        )
+        val nowMs = System.currentTimeMillis()
+        val transactions = listOf(
+            com.wallet.shortcut.data.TransactionRecord(
+                id = 42L,
+                dedupKey = "tx-42",
+                sourcePackage = "com.cib.pay",
+                walletLabel = "CIB Pay",
+                amountMinor = 24550L,
+                currency = "EGP",
+                merchant = "Carrefour Maadi",
+                category = com.wallet.shortcut.data.SpendingCategory.GROCERIES,
+                cardLast4 = "4821",
+                transactionTimeMs = nowMs,
+                parseSource = com.wallet.shortcut.data.ParseSource.AI
+            )
+        )
+
+        composeRule.setContent {
+            WalletExpressiveTheme {
+                PreferencesScreen(
+                    selectedTarget = SwitchTarget.NFC_PAYMENTS,
+                    walletApps = emptyList(),
+                    onSelectTarget = {},
+                    onOpenNow = {},
+                    onOpenWalletApp = {},
+                    onToggleWalletApp = { _, _ -> },
+                    transactions = transactions,
+                    trackableApps = trackedApps,
+                    notificationAccessEnabled = true,
+                    aiStatus = com.wallet.shortcut.data.AiParserStatus.READY,
+                    onToggleTrackedApp = { pkg, tracked ->
+                        trackedApps = trackedApps.map {
+                            if (it.packageName == pkg) it.copy(isTracked = tracked) else it
+                        }
+                    }
+                )
+            }
+        }
+
+        // Open Activity tab and verify monthly summary card + transaction row
+        composeRule.onNodeWithTag("tab_activity").performClick()
+        composeRule.onNodeWithTag("tab_activity").assertIsSelected()
+        composeRule.onNodeWithTag("card_monthly_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx_row_42").performScrollTo().assertIsDisplayed()
+
+        // Open Settings -> Tracked apps sub-screen and toggle CIB Pay
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithTag("row_tracked_apps").performScrollTo().performClick()
+        composeRule.onNodeWithTag("tracked_switch_com.cib.pay").assertIsDisplayed().performClick()
+        assertEquals(false, trackedApps.first().isTracked)
+        composeRule.onNodeWithTag("button_tracked_back").performClick()
+    }
 }

@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Normal install-time permission (no runtime prompt) to query default NFC payment app -->
     <uses-permission android:name="android.permission.NFC" />
 
-    <!-- Package visibility queries for settings intents and NFC card-emulation services -->
+    <!-- Keep PaySwitch 100% offline: strip network/telemetry permissions merged by ML Kit dependencies -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
+    <!-- Package visibility queries for settings intents, NFC services, and launchable apps picker -->
     <queries>
         <intent>
             <action android:name="android.settings.NFC_PAYMENT_SETTINGS" />
@@ -20,6 +25,10 @@
         </intent>
         <intent>
             <action android:name="android.nfc.cardemulation.action.OFF_HOST_APDU_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.google.android.apps.walletnfcrel" />
         <package android:name="com.google.android.gms" />
@@ -77,6 +86,17 @@
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="false" />
+        </service>
+
+        <!-- Local-only Notification Listener for capturing tracked bank/wallet purchase alerts -->
+        <service
+            android:name=".PaySwitchNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
     </application>

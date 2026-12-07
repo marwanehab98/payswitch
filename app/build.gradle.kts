@@ -11,8 +11,8 @@ android {
         applicationId = "com.wallet.shortcut"
         minSdk = 34
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.6.1"
+        versionCode = 11
+        versionName = "2.0.0"
     }
 
     buildTypes {
@@ -58,6 +58,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.mlkit.genai.prompt)
+    implementation(libs.kotlinx.coroutines.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
