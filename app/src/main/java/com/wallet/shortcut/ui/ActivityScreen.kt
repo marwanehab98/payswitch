@@ -146,7 +146,7 @@ internal fun ActivityTabContent(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto-track tap & pay purchases",
+                                text = "Auto-track tap to pay purchases",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -159,7 +159,7 @@ internal fun ActivityTabContent(
                     }
 
                     Text(
-                        text = "Enable Notification access for Tap & Pay to log bank purchase alerts locally. If the toggle is restricted for sideloaded apps, tap App info → ⋮ → Allow restricted settings first.",
+                        text = "Enable Notification access for Tap to Pay to log bank purchase alerts locally. If the toggle is restricted for sideloaded apps, tap App info → ⋮ → Allow restricted settings first.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f)
                     )

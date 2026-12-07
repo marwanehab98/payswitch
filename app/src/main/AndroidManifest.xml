@@ -5,7 +5,7 @@
     <!-- Normal install-time permission (no runtime prompt) to query default NFC payment app -->
     <uses-permission android:name="android.permission.NFC" />
 
-    <!-- Keep PaySwitch 100% offline: strip network/telemetry permissions merged by ML Kit dependencies -->
+    <!-- Keep Tap to Pay 100% offline: strip network/telemetry permissions merged by ML Kit dependencies -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 

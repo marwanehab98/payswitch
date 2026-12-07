@@ -101,7 +101,7 @@ enum class WalletTab(
     @param:DrawableRes val iconRes: Int,
     val tag: String
 ) {
-    WALLET("Home", "Tap & Pay", R.drawable.ic_wallet_monochrome, "tab_wallet"),
+    WALLET("Home", "Tap to Pay", R.drawable.ic_wallet_monochrome, "tab_wallet"),
     ACTIVITY("Activity", "Activity", R.drawable.ic_receipt_monochrome, "tab_activity"),
     SETTINGS("Settings", "Settings", R.drawable.ic_settings_monochrome, "tab_settings")
 }
@@ -566,7 +566,7 @@ private fun WalletHomeTab(
                 visibleWalletApps.forEachIndexed { index, app ->
                     val subtitle = when {
                         app.isGoogleWallet -> "Passes, tickets & loyalty cards"
-                        app.isPaymentCategory -> "Tap & pay wallet"
+                        app.isPaymentCategory -> "Tap to pay wallet"
                         else -> "NFC app"
                     }
                     WalletAppRow(
@@ -700,7 +700,7 @@ private fun ManageWalletAppsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Installed bank Tap & Pay apps and Google Wallet will appear here automatically.",
+                            text = "Installed bank Tap to Pay apps and Google Wallet will appear here automatically.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -881,7 +881,7 @@ private fun WalletHeroIllustrationCard(
                 Spacer(modifier = Modifier.height(6.dp))
             } else {
                 Text(
-                    text = "Tap & Pay Hub",
+                    text = "Tap to Pay Hub",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1127,7 +1127,7 @@ private fun WalletSettingsTab(
 
             StaticInfoRow(
                 title = "Quick Settings tile",
-                subtitle = "Tap to open your default wallet · Long-press to open Tap & Pay",
+                subtitle = "Tap to open your default wallet · Long-press to open Tap to Pay",
                 iconRes = R.drawable.ic_wallet_monochrome,
                 badgeContainer = MaterialTheme.colorScheme.tertiaryFixed,
                 badgeContent = MaterialTheme.colorScheme.onTertiaryFixed,
@@ -1147,7 +1147,7 @@ private fun WalletSettingsTab(
 
             StaticInfoRow(
                 title = "Pixel Quick Tap",
-                subtitle = "Settings → System → Gestures → Quick Tap → Open Tap & Pay",
+                subtitle = "Settings → System → Gestures → Quick Tap → Open Tap to Pay",
                 iconRes = R.drawable.ic_touch_monochrome,
                 badgeContainer = MaterialTheme.colorScheme.primaryFixed,
                 badgeContent = MaterialTheme.colorScheme.onPrimaryFixed,

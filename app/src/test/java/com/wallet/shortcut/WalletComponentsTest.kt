@@ -86,7 +86,7 @@ class WalletComponentsTest {
         service.onStartListening()
 
         assertEquals(Tile.STATE_INACTIVE, service.qsTile.state)
-        assertEquals("Tap & Pay", service.qsTile.label)
+        assertEquals("Tap to Pay", service.qsTile.label)
         assertEquals("NFC", service.qsTile.subtitle)
 
         val pendingIntent = service.createLaunchPendingIntent()
@@ -128,7 +128,7 @@ class WalletComponentsTest {
             val service = Robolectric.buildService(WalletTileService::class.java).create().get()
             service.onStartListening()
 
-            assertEquals("Tap & Pay", service.qsTile.label)
+            assertEquals("Tap to Pay", service.qsTile.label)
             assertEquals(cibPkg, service.qsTile.subtitle)
 
             val savedIntent = shadowOf(service.createLaunchPendingIntent()).savedIntent

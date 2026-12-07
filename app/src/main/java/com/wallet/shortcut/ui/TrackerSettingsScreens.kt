@@ -97,7 +97,7 @@ internal fun TrackedAppsSubScreen(
         ) {
             SubScreenTopBar(
                 title = "Tracked apps",
-                subtitle = "Choose which apps Tap & Pay listens to for purchase alerts",
+                subtitle = "Choose which apps Tap to Pay listens to for purchase alerts",
                 cardBackground = cardBackground,
                 backTag = "button_tracked_back",
                 onBack = onBack

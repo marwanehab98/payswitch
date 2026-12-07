@@ -17,7 +17,7 @@ object HeuristicTransactionParser {
     )
 
     private val PURCHASE_CUE_REGEX = Regex(
-        """(?i)\b(spent|paid|purchase|purchased|charged|debited|payment|transaction|approved|pos|tap\s*&?\s*pay|contactless|withdrawn|transfer\s+to)\b|تم\s+خصم|عملية\s+شراء|تم\s+الدفع|تم\s+سحب|مدفوعات|مشتريات|بمبلغ|بقيمة"""
+        """(?i)\b(spent|paid|purchase|purchased|charged|debited|payment|transaction|approved|pos|tap\s*(?:&|to)?\s*pay|contactless|withdrawn|transfer\s+to)\b|تم\s+خصم|عملية\s+شراء|تم\s+الدفع|تم\s+سحب|مدفوعات|مشتريات|بمبلغ|بقيمة"""
     )
 
     // Matches currency before amount: "EGP 145.50", "LE 250", "$12.99", "ج.م 150"
@@ -280,7 +280,7 @@ object HeuristicTransactionParser {
     }
 
     private val GENERIC_TITLES = setOf(
-        "purchase", "payment", "transaction", "card purchase", "tap & pay",
+        "purchase", "payment", "transaction", "card purchase", "tap & pay", "tap to pay",
         "debit alert", "transaction alert", "payment successful", "purchase approved",
         "عملية شراء", "إشعار عملية", "اشعار عملية", "تم الدفع", "تم الخصم"
     )

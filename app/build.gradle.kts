@@ -11,8 +11,8 @@ android {
         applicationId = "com.wallet.shortcut"
         minSdk = 34
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.0.1"
+        versionCode = 15
+        versionName = "2.0.2"
     }
 
     buildTypes {
