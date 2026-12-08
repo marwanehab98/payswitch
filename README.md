@@ -18,7 +18,23 @@ A lightweight, 100% offline Material 3 Expressive Android app for managing conta
 Requires JDK 17 and Android SDK Platform 37 (`minSdk = 34`, `targetSdk = 36`, `compileSdk = 37`):
 
 ```bash
-./gradlew testDebugUnitTest assembleRelease
+./gradlew testDebugUnitTest lintDebug detektMain ktlintCheck assembleRelease
 ```
 
-The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
+The release APK is written to `app/build/outputs/apk/release/app-release.apk`. Device-only tests (SQLCipher
+migration) run with `./gradlew connectedDebugAndroidTest`.
+
+### Release signing
+
+Release builds are signed with the key described in a git-ignored `keystore.properties` at the project root:
+
+```properties
+storeFile=/absolute/path/to/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Without that file (for example on CI) the release build falls back to the debug key, so it still assembles but
+cannot update an installed release-signed copy. Keep the keystore and its passwords backed up: losing them means
+future versions cannot be installed over existing ones.

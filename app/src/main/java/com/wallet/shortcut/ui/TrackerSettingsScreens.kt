@@ -5,19 +5,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -39,8 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,8 +58,8 @@ import com.wallet.shortcut.data.RawNotificationStatus
 import com.wallet.shortcut.data.TrackableAppOption
 import com.wallet.shortcut.data.formatMinorAmount
 import com.wallet.shortcut.parser.TestParseResult
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -85,62 +91,55 @@ internal fun TrackedAppsSubScreen(
             .fillMaxSize()
             .background(pageBackground)
     ) {
-        Column(
+        // LazyListScope builders are not composable: resolve section titles up front.
+        val detectedWalletsHeader = stringResource(R.string.detected_wallet_apps)
+        val otherAppsHeader = stringResource(R.string.other_installed_apps)
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)
         ) {
-            SubScreenTopBar(
-                title = "Tracked apps",
-                subtitle = "Choose which apps Tap to Pay listens to for purchase alerts",
+            item(key = "top_bar", contentType = "top_bar") {
+                SubScreenTopBar(
+                    title = stringResource(R.string.tracked_apps),
+                    subtitle = stringResource(R.string.tracked_apps_subtitle),
+                    cardBackground = cardBackground,
+                    backTag = "button_tracked_back",
+                    onBack = onBack
+                )
+            }
+
+            item(key = "search", contentType = "search") {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(stringResource(R.string.search_apps_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .testTag("input_search_tracked_apps")
+                )
+            }
+
+            trackedAppsSection(
+                keyPrefix = "wallet",
+                header = detectedWalletsHeader,
+                apps = walletApps,
                 cardBackground = cardBackground,
-                backTag = "button_tracked_back",
-                onBack = onBack
+                onToggleTracked = onToggleTracked
             )
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search bank or wallet apps…") },
-                singleLine = true,
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("input_search_tracked_apps")
+            trackedAppsSection(
+                keyPrefix = "other",
+                header = otherAppsHeader,
+                apps = otherApps,
+                cardBackground = cardBackground,
+                onToggleTracked = onToggleTracked
             )
-
-            if (walletApps.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SectionHeader("Detected wallet apps")
-                    walletApps.forEachIndexed { index, app ->
-                        TrackedAppToggleRow(
-                            app = app,
-                            shape = groupItemShape(index, walletApps.size),
-                            cardBackground = cardBackground,
-                            onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
-                        )
-                    }
-                }
-            }
-
-            if (otherApps.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SectionHeader("Other installed apps")
-                    otherApps.forEachIndexed { index, app ->
-                        TrackedAppToggleRow(
-                            app = app,
-                            shape = groupItemShape(index, otherApps.size),
-                            cardBackground = cardBackground,
-                            onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
-                        )
-                    }
-                }
-            }
         }
 
         TopEdgeFadeScrim(
@@ -151,6 +150,35 @@ internal fun TrackedAppsSubScreen(
             pageBackground = pageBackground,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
+    }
+}
+
+private fun LazyListScope.trackedAppsSection(
+    keyPrefix: String,
+    header: String,
+    apps: List<TrackableAppOption>,
+    cardBackground: Color,
+    onToggleTracked: (String, Boolean) -> Unit
+) {
+    if (apps.isEmpty()) return
+    item(key = "header_$keyPrefix", contentType = "section_header") {
+        Box(modifier = Modifier.padding(top = 16.dp)) {
+            SectionHeader(header)
+        }
+    }
+    itemsIndexed(
+        items = apps,
+        key = { _, app -> "$keyPrefix:${app.packageName}" },
+        contentType = { _, _ -> "tracked_app_row" }
+    ) { index, app ->
+        Box(modifier = Modifier.padding(top = if (index == 0) 0.dp else 3.dp)) {
+            TrackedAppToggleRow(
+                app = app,
+                shape = groupItemShape(index, apps.size),
+                cardBackground = cardBackground,
+                onToggle = { tracked -> onToggleTracked(app.packageName, tracked) }
+            )
+        }
     }
 }
 
@@ -169,70 +197,84 @@ internal fun RawNotificationsSubScreen(
             .fillMaxSize()
             .background(pageBackground)
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)
         ) {
-            SubScreenTopBar(
-                title = "Captured notifications",
-                subtitle = "Inspect recent notifications or test Gemini Nano parsing",
-                cardBackground = cardBackground,
-                backTag = "button_raw_back",
-                onBack = onBack
-            )
-
-            FilledTonalButton(
-                onClick = { showTestDialog = true },
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("button_open_test_parser")
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_sparkle_monochrome),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+            item(key = "top_bar", contentType = "top_bar") {
+                SubScreenTopBar(
+                    title = stringResource(R.string.captured_notifications),
+                    subtitle = stringResource(R.string.captured_notifications_subtitle),
+                    cardBackground = cardBackground,
+                    backTag = "button_raw_back",
+                    onBack = onBack
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Test on-device parser")
+            }
+
+            item(key = "test_parser", contentType = "button") {
+                FilledTonalButton(
+                    onClick = { showTestDialog = true },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .testTag("button_open_test_parser")
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sparkle_monochrome),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.test_parser))
+                }
             }
 
             if (rawNotifications.isEmpty()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = singleGroupShape(),
-                    color = cardBackground
-                ) {
-                    Column(
+                item(key = "empty", contentType = "empty") {
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(top = 16.dp),
+                        shape = singleGroupShape(),
+                        color = cardBackground
                     ) {
-                        Text(
-                            text = "No captured notifications yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "When a tracked wallet or bank app posts an alert, it will appear here with its parse status.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.no_captured_notifications),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.no_captured_notifications_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SectionHeader("Recent (${rawNotifications.size})")
-                    rawNotifications.forEachIndexed { index, item ->
+                item(key = "header_recent", contentType = "section_header") {
+                    Box(modifier = Modifier.padding(top = 16.dp)) {
+                        SectionHeader(stringResource(R.string.recent_count, rawNotifications.size))
+                    }
+                }
+                itemsIndexed(
+                    items = rawNotifications,
+                    key = { _, item -> item.id },
+                    contentType = { _, _ -> "raw_notification_row" }
+                ) { index, item ->
+                    Box(modifier = Modifier.padding(top = if (index == 0) 0.dp else 3.dp)) {
                         RawNotificationRow(
                             item = item,
                             shape = groupItemShape(index, rawNotifications.size),
@@ -288,7 +330,7 @@ private fun SubScreenTopBar(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -323,7 +365,7 @@ private fun TrackedAppToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(role = Role.Switch) { onToggle(!app.isTracked) }
+            .toggleable(value = app.isTracked, role = Role.Switch, onValueChange = onToggle)
             .testTag("tracked_row_${app.packageName}"),
         shape = shape,
         color = cardBackground,
@@ -351,7 +393,7 @@ private fun TrackedAppToggleRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (app.isDetectedWallet) "Detected NFC wallet" else app.packageName,
+                    text = if (app.isDetectedWallet) stringResource(R.string.detected_nfc_wallet) else app.packageName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -363,7 +405,7 @@ private fun TrackedAppToggleRow(
 
             Switch(
                 checked = app.isTracked,
-                onCheckedChange = onToggle,
+                onCheckedChange = null, // the whole row is the toggle target
                 modifier = Modifier.testTag("tracked_switch_${app.packageName}")
             )
         }
@@ -376,8 +418,10 @@ private fun RawNotificationRow(
     shape: Shape,
     cardBackground: Color
 ) {
-    val timeLabel = remember(item.postedAtMs) {
-        SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()).format(Date(item.postedAtMs))
+    val locale = LocalConfiguration.current.locales[0]
+    val timeLabel = remember(item.postedAtMs, locale) {
+        UiDateFormats.formatter("MMM d · HH:mm", locale)
+            .format(Instant.ofEpochMilli(item.postedAtMs).atZone(ZoneId.systemDefault()))
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -412,7 +456,7 @@ private fun RawNotificationRow(
                     }
                 ) {
                     Text(
-                        text = item.status.label,
+                        text = stringResource(item.status.labelRes),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
@@ -434,7 +478,7 @@ private fun RawNotificationRow(
             }
             if (!item.lastError.isNullOrBlank()) {
                 Text(
-                    text = "Note: ${item.lastError}",
+                    text = stringResource(R.string.raw_note, item.lastError),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -458,20 +502,20 @@ private fun TestParserDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Test on-device parser") },
+        title = { Text(stringResource(R.string.test_parser)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = sampleTitle,
                     onValueChange = { sampleTitle = it },
-                    label = { Text("Title") },
+                    label = { Text(stringResource(R.string.field_title)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = sampleBody,
                     onValueChange = { sampleBody = it },
-                    label = { Text("Notification text (English or Arabic)") },
+                    label = { Text(stringResource(R.string.field_notification_text)) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -487,7 +531,7 @@ private fun TestParserDialog(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = "${res.source.label} · ${res.diagnostic}",
+                                text = "${stringResource(res.source.labelRes)} · ${res.diagnostic}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -499,13 +543,13 @@ private fun TestParserDialog(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Category: ${c.category.displayName}" +
-                                        (c.cardLast4?.let { " · Card •$it" } ?: ""),
+                                    text = stringResource(R.string.test_category, stringResource(c.category.labelRes)) +
+                                        c.cardLast4?.let { stringResource(R.string.test_card_suffix, it) }.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             } else {
                                 Text(
-                                    text = "Not recognized as a completed purchase.",
+                                    text = stringResource(R.string.test_not_purchase),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -520,17 +564,20 @@ private fun TestParserDialog(
                 onClick = {
                     isRunning = true
                     scope.launch {
-                        result = onRunTest("Sample Bank", sampleTitle, sampleBody)
-                        isRunning = false
+                        try {
+                            result = onRunTest("Sample Bank", sampleTitle, sampleBody)
+                        } finally {
+                            isRunning = false
+                        }
                     }
                 }
             ) {
-                Text(if (isRunning) "Parsing…" else "Run test")
+                Text(stringResource(if (isRunning) R.string.parsing else R.string.run_test))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.close))
             }
         }
     )

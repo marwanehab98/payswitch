@@ -9,6 +9,8 @@ import com.wallet.shortcut.data.RawNotificationRecord
 import com.wallet.shortcut.data.RawNotificationStatus
 import com.wallet.shortcut.data.TrackedAppsPreferences
 import com.wallet.shortcut.data.TransactionRecord
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 data class SyncResult(
     val processedCount: Int,
@@ -27,7 +29,8 @@ data class TestParseResult(
 
 class TransactionSyncEngine(
     private val db: PaySwitchDatabase,
-    private val aiParser: AiTransactionParser = GeminiNanoTransactionParser()
+    private val aiParser: AiTransactionParser = GeminiNanoTransactionParser(),
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
 
     val lastAiStatusDetail: String?
@@ -54,31 +57,43 @@ class TransactionSyncEngine(
         context: Context,
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
     ): SyncResult {
-        val pending = db.getPendingRawNotifications(limit = 50)
         val aiStatus = checkAiStatus(context)
-        if (pending.isEmpty()) {
+        db.purgeRawTextOlderThan(clock() - RAW_TEXT_RETENTION_MS)
+        val total = db.countPendingRawNotifications()
+        if (total == 0) {
             return SyncResult(0, 0, 0, 0, aiStatus, aiParser.lastStatusDetail)
         }
 
         val useAi = aiStatus == AiParserStatus.READY
+        var processed = 0
         var savedAi = 0
         var savedLocal = 0
         var ignored = 0
+        val seenIds = HashSet<Long>()
 
-        pending.forEachIndexed { index, raw ->
-            onProgress(index + 1, pending.size)
-            val outcome = parseSingleNotification(raw, useAi)
-            when (outcome.first) {
-                RawNotificationStatus.PARSED_AI -> savedAi++
-                RawNotificationStatus.PARSED_LOCAL -> savedLocal++
-                RawNotificationStatus.IGNORED -> ignored++
-                else -> Unit
+        // Drain the queue in batches so nothing beyond the first batch waits for the next resume.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val batch = db.getPendingRawNotifications(limit = BATCH_SIZE)
+                .filter { seenIds.add(it.id) }
+            if (batch.isEmpty()) break
+
+            for (raw in batch) {
+                currentCoroutineContext().ensureActive()
+                processed++
+                onProgress(processed, maxOf(total, processed))
+                when (parseSingleNotification(raw, useAi).first) {
+                    RawNotificationStatus.PARSED_AI -> savedAi++
+                    RawNotificationStatus.PARSED_LOCAL -> savedLocal++
+                    RawNotificationStatus.IGNORED -> ignored++
+                    else -> Unit
+                }
             }
         }
 
-        db.pruneOldRawNotifications(keepCount = 200)
+        db.pruneOldRawNotifications(keepCount = RAW_KEEP_COUNT)
         return SyncResult(
-            processedCount = pending.size,
+            processedCount = processed,
             savedAiCount = savedAi,
             savedLocalCount = savedLocal,
             ignoredCount = ignored,
@@ -97,10 +112,12 @@ class TransactionSyncEngine(
         val localItems = db.getHeuristicTransactions()
         var upgraded = 0
         localItems.forEachIndexed { index, tx ->
+            currentCoroutineContext().ensureActive()
             onProgress(index + 1, localItems.size)
             val title = tx.rawTitle.orEmpty()
             val body = tx.rawBody.orEmpty()
             val aiOutcome = aiParser.parse(tx.walletLabel, title, body)
+            currentCoroutineContext().ensureActive()
             if (aiOutcome is AiParseOutcome.Parsed &&
                 aiOutcome.candidate.isTransaction &&
                 aiOutcome.candidate.amountMinor != null
@@ -132,6 +149,7 @@ class TransactionSyncEngine(
         if (title.isBlank() && body.isBlank()) return null
 
         val outcome = aiParser.parse(tx.walletLabel, title, body)
+        currentCoroutineContext().ensureActive()
         if (outcome is AiParseOutcome.Parsed &&
             outcome.candidate.isTransaction &&
             outcome.candidate.amountMinor != null
@@ -202,8 +220,21 @@ class TransactionSyncEngine(
         )
     }
 
+    /** Pre-binds the AI backend; call from a background thread. */
+    fun warmUp() {
+        aiParser.warmUp()
+    }
+
     fun close() {
         aiParser.close()
+    }
+
+    companion object {
+        private const val BATCH_SIZE = 50
+        private const val RAW_KEEP_COUNT = 200
+
+        /** Raw bank-notification text is kept this long (for re-parsing and the debug view), then dropped. */
+        const val RAW_TEXT_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
     }
 
     private suspend fun parseSingleNotification(
@@ -213,7 +244,10 @@ class TransactionSyncEngine(
         var fallbackReason: String? = null
 
         if (useAi) {
-            when (val aiOutcome = aiParser.parse(raw.appLabel, raw.title, raw.body)) {
+            val aiOutcome = aiParser.parse(raw.appLabel, raw.title, raw.body)
+            // Never record a heuristic fallback for a job that was cancelled mid-parse.
+            currentCoroutineContext().ensureActive()
+            when (aiOutcome) {
                 is AiParseOutcome.Parsed -> {
                     val candidate = aiOutcome.candidate
                     if (!candidate.isTransaction || candidate.amountMinor == null) {

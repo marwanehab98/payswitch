@@ -4,13 +4,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsToggleable
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.wallet.shortcut.ui.PreferencesScreen
 import com.wallet.shortcut.ui.WalletExpressiveTheme
+import com.wallet.shortcut.ui.WalletScreenActions
+import com.wallet.shortcut.ui.WalletUiState
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -19,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi")
+@Config(qualifiers = "w412dp-h915dp-420dpi")
 class PreferencesScreenTest {
 
     @get:Rule
@@ -58,12 +65,15 @@ class PreferencesScreenTest {
         composeRule.setContent {
             WalletExpressiveTheme {
                 PreferencesScreen(
-                    selectedTarget = SwitchTarget.NFC_PAYMENTS,
-                    walletApps = apps,
-                    onSelectTarget = {},
-                    onOpenNow = { openedNowCount++ },
-                    onOpenWalletApp = { launchedPackage = it },
-                    onToggleWalletApp = { _, _ -> }
+                    state = WalletUiState(walletApps = apps),
+                    actions = object : WalletScreenActions {
+                        override fun openSelectedTarget() {
+                            openedNowCount++
+                        }
+                        override fun openWalletApp(packageName: String) {
+                            launchedPackage = packageName
+                        }
+                    }
                 )
             }
         }
@@ -114,13 +124,14 @@ class PreferencesScreenTest {
         composeRule.setContent {
             WalletExpressiveTheme {
                 PreferencesScreen(
-                    selectedTarget = selected,
-                    walletApps = apps,
-                    onSelectTarget = { selected = it },
-                    onOpenNow = {},
-                    onOpenWalletApp = {},
-                    onToggleWalletApp = { pkg, visible ->
-                        apps = apps.map { if (it.packageName == pkg) it.copy(isVisible = visible) else it }
+                    state = WalletUiState(selectedTarget = selected, walletApps = apps),
+                    actions = object : WalletScreenActions {
+                        override fun selectTarget(target: SwitchTarget) {
+                            selected = target
+                        }
+                        override fun toggleWalletApp(packageName: String, visible: Boolean) {
+                            apps = apps.map { if (it.packageName == packageName) it.copy(isVisible = visible) else it }
+                        }
                     }
                 )
             }
@@ -134,7 +145,12 @@ class PreferencesScreenTest {
 
         // Open Manage wallet apps sub-page and toggle CIB Pay off
         composeRule.onNodeWithTag("row_manage_wallet_apps").performClick()
-        composeRule.onNodeWithTag("switch_com.cib.pay").assertIsDisplayed().performClick()
+        // The Switch is decorative inside a toggleable row, so it only exists in the unmerged tree
+        composeRule.onNodeWithTag("switch_com.cib.pay", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("manage_row_com.cib.pay")
+            .assertIsToggleable()
+            .assertIsOn()
+            .performClick()
         assertEquals(false, apps.first().isVisible)
 
         // Navigate back to Settings → Wallet tab and verify CIB Pay is now hidden
@@ -175,19 +191,19 @@ class PreferencesScreenTest {
         composeRule.setContent {
             WalletExpressiveTheme {
                 PreferencesScreen(
-                    selectedTarget = SwitchTarget.NFC_PAYMENTS,
-                    walletApps = emptyList(),
-                    onSelectTarget = {},
-                    onOpenNow = {},
-                    onOpenWalletApp = {},
-                    onToggleWalletApp = { _, _ -> },
-                    transactions = transactions,
-                    trackableApps = trackedApps,
-                    notificationAccessEnabled = true,
-                    aiStatus = com.wallet.shortcut.data.AiParserStatus.READY,
-                    onToggleTrackedApp = { pkg, tracked ->
-                        trackedApps = trackedApps.map {
-                            if (it.packageName == pkg) it.copy(isTracked = tracked) else it
+                    state = WalletUiState(
+                        transactions = transactions,
+                        selectedMonth = YearMonth.now(),
+                        transactionCount = transactions.size,
+                        trackableApps = trackedApps,
+                        notificationAccessEnabled = true,
+                        aiStatus = com.wallet.shortcut.data.AiParserStatus.READY
+                    ),
+                    actions = object : WalletScreenActions {
+                        override fun toggleTrackedApp(packageName: String, tracked: Boolean) {
+                            trackedApps = trackedApps.map {
+                                if (it.packageName == packageName) it.copy(isTracked = tracked) else it
+                            }
                         }
                     }
                 )
@@ -198,12 +214,14 @@ class PreferencesScreenTest {
         composeRule.onNodeWithTag("tab_activity").performClick()
         composeRule.onNodeWithTag("tab_activity").assertIsSelected()
         composeRule.onNodeWithTag("card_monthly_summary").assertIsDisplayed()
-        composeRule.onNodeWithTag("tx_row_42").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_tab_content").performScrollToNode(hasTestTag("tx_row_42"))
+        composeRule.onNodeWithTag("tx_row_42").assertIsDisplayed()
 
         // Open Settings -> Tracked apps sub-screen and toggle CIB Pay
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithTag("row_tracked_apps").performScrollTo().performClick()
-        composeRule.onNodeWithTag("tracked_switch_com.cib.pay").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("tracked_switch_com.cib.pay", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("tracked_row_com.cib.pay").assertIsOn().performClick()
         assertEquals(false, trackedApps.first().isTracked)
         composeRule.onNodeWithTag("button_tracked_back").performClick()
     }

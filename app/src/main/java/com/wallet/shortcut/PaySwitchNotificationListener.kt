@@ -9,30 +9,65 @@ import android.service.notification.StatusBarNotification
 import com.wallet.shortcut.data.PaySwitchDatabase
 import com.wallet.shortcut.data.TrackedAppsPreferences
 import com.wallet.shortcut.parser.HeuristicTransactionParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Lightweight, event-driven background NotificationListenerService.
  * Performs an O(1) package check first and only queues raw notifications from tracked apps
  * into SQLite — never runs AI inference in the background.
+ *
+ * Callbacks arrive on the main looper, so all preference, PackageManager and SQLite work is
+ * moved to a single-threaded IO scope (preserving arrival order) owned by this service.
  */
 class PaySwitchNotificationListener : NotificationListenerService() {
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
     override fun onListenerConnected() {
         super.onListenerConnected()
+        isConnected = true
         // Sweep any notifications currently sitting in the shade so reboot/update gaps don't miss purchases
         val current = runCatching { activeNotifications }.getOrNull() ?: return
-        for (sbn in current) {
-            processNotification(this, sbn)
+        val appContext = applicationContext
+        serviceScope.launch {
+            for (sbn in current) {
+                runCatching { processNotification(appContext, sbn) }
+            }
         }
+    }
+
+    override fun onListenerDisconnected() {
+        isConnected = false
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        processNotification(this, sbn)
+        val appContext = applicationContext
+        serviceScope.launch {
+            runCatching { processNotification(appContext, sbn) }
+        }
+    }
+
+    override fun onDestroy() {
+        isConnected = false
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     companion object {
+        @Volatile
+        private var isConnected = false
+
+        /** Asks the system to rebind the listener only when it is enabled but not currently connected. */
         fun requestRebindIfEnabled(context: Context) {
+            if (isConnected) return
             if (!TrackedAppsPreferences.isNotificationAccessEnabled(context)) return
             runCatching {
                 requestRebind(

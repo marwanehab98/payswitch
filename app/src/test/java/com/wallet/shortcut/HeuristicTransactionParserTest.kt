@@ -116,8 +116,8 @@ class HeuristicTransactionParserTest {
         val title = "Purchase"
         val body = "تم خصم ٢٥٠٫٥٠ ج.م لدى كارفور"
 
-        assertTrue(HeuristicTransactionParser.verifyAmountInText(25050L, title, body))
-        assertFalse(HeuristicTransactionParser.verifyAmountInText(99900L, title, body))
-        assertFalse(HeuristicTransactionParser.verifyAmountInText(0L, title, body))
+        assertTrue(HeuristicTransactionParser.verifyAmountInText(25050L, "EGP", title, body))
+        assertFalse(HeuristicTransactionParser.verifyAmountInText(99900L, "EGP", title, body))
+        assertFalse(HeuristicTransactionParser.verifyAmountInText(0L, "EGP", title, body))
     }
 }

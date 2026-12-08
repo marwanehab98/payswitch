@@ -1,17 +1,25 @@
 package com.wallet.shortcut.data
 
+import androidx.annotation.StringRes
+import com.wallet.shortcut.R
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Currency
 import java.util.Locale
-import kotlin.math.abs
 
-enum class SpendingCategory(val displayName: String) {
-    FOOD_DINING("Food & Dining"),
-    GROCERIES("Groceries"),
-    TRANSPORT("Transport"),
-    SHOPPING("Shopping"),
-    BILLS_UTILITIES("Bills & Utilities"),
-    HEALTH("Health"),
-    ENTERTAINMENT("Entertainment"),
-    OTHER("Other");
+/**
+ * [displayName] is the stable English name used in CSV exports and AI prompts; [labelRes] is the
+ * localized label shown in the UI.
+ */
+enum class SpendingCategory(val displayName: String, @param:StringRes val labelRes: Int) {
+    FOOD_DINING("Food & Dining", R.string.category_food_dining),
+    GROCERIES("Groceries", R.string.category_groceries),
+    TRANSPORT("Transport", R.string.category_transport),
+    SHOPPING("Shopping", R.string.category_shopping),
+    BILLS_UTILITIES("Bills & Utilities", R.string.category_bills_utilities),
+    HEALTH("Health", R.string.category_health),
+    ENTERTAINMENT("Entertainment", R.string.category_entertainment),
+    OTHER("Other", R.string.category_other);
 
     companion object {
         fun fromName(raw: String?): SpendingCategory {
@@ -52,10 +60,11 @@ enum class SpendingCategory(val displayName: String) {
     }
 }
 
-enum class ParseSource(val label: String) {
-    AI("AI"),
-    HEURISTIC("Local"),
-    MANUAL("Manual");
+/** [label] is the stable English name used in CSV exports; [labelRes] is shown in the UI. */
+enum class ParseSource(val label: String, @param:StringRes val labelRes: Int) {
+    AI("AI", R.string.source_ai),
+    HEURISTIC("Local", R.string.source_local),
+    MANUAL("Manual", R.string.source_manual);
 
     companion object {
         fun fromRaw(raw: String?): ParseSource =
@@ -63,12 +72,12 @@ enum class ParseSource(val label: String) {
     }
 }
 
-enum class RawNotificationStatus(val label: String) {
-    PENDING("Pending"),
-    PARSED_AI("AI"),
-    PARSED_LOCAL("Local"),
-    IGNORED("Ignored"),
-    FAILED("Failed");
+enum class RawNotificationStatus(@param:StringRes val labelRes: Int) {
+    PENDING(R.string.raw_status_pending),
+    PARSED_AI(R.string.source_ai),
+    PARSED_LOCAL(R.string.source_local),
+    IGNORED(R.string.raw_status_ignored),
+    FAILED(R.string.raw_status_failed);
 
     companion object {
         fun fromRaw(raw: String?): RawNotificationStatus =
@@ -76,13 +85,14 @@ enum class RawNotificationStatus(val label: String) {
     }
 }
 
-enum class AiParserStatus(val summary: String) {
-    CHECKING("Checking Gemini Nano…"),
-    READY("Gemini Nano ready on device"),
-    DOWNLOADABLE("Gemini Nano ready to download"),
-    DOWNLOADING("Downloading Gemini Nano…"),
-    UNAVAILABLE("Using local parser (Gemini Nano unavailable)"),
-    DISABLED("Paused · Using local parser")
+/** [summary] is the English text used in diagnostics; [summaryRes] is shown in the UI. */
+enum class AiParserStatus(val summary: String, @param:StringRes val summaryRes: Int) {
+    CHECKING("Checking Gemini Nano…", R.string.ai_status_checking),
+    READY("Gemini Nano ready on device", R.string.ai_status_ready),
+    DOWNLOADABLE("Gemini Nano ready to download", R.string.ai_status_downloadable),
+    DOWNLOADING("Downloading Gemini Nano…", R.string.ai_status_downloading),
+    UNAVAILABLE("Using local parser (Gemini Nano unavailable)", R.string.ai_status_unavailable),
+    DISABLED("Paused · Using local parser", R.string.ai_status_disabled)
 }
 
 data class TransactionRecord(
@@ -133,12 +143,82 @@ data class ParsedTransactionCandidate(
     val cardLast4: String? = null
 )
 
+/** Upper bound for a single amount: 1 billion major units, keeping monthly sums far from overflow. */
+const val MAX_AMOUNT_MAJOR: Long = 1_000_000_000L
+
+/** [MAX_AMOUNT_MAJOR] in minor units of a 2-decimal currency. */
+const val MAX_AMOUNT_MINOR: Long = MAX_AMOUNT_MAJOR * 100
+
+/**
+ * ISO 4217 minor-unit digits for [currency]: 3 for KWD/BHD/OMR/JOD/TND/LYD, 0 for JPY/KRW, 2 otherwise.
+ * Amounts are stored as integers in these minor units (fils for KWD, cents for USD, piasters for EGP).
+ */
+fun currencyFractionDigits(currency: String?): Int {
+    if (currency.isNullOrBlank()) return 2
+    return runCatching { Currency.getInstance(currency.trim().uppercase(Locale.ROOT)).defaultFractionDigits }
+        .getOrNull()
+        ?.takeIf { it in 0..3 }
+        ?: 2
+}
+
+/** Converts a plain decimal string ("245.5") to minor units of [currency], or null if invalid. */
+fun decimalToMinor(decimal: BigDecimal, currency: String?): Long? = try {
+    decimal.movePointRight(currencyFractionDigits(currency)).setScale(0, RoundingMode.HALF_UP).longValueExact()
+} catch (_: ArithmeticException) {
+    null
+}
+
+/** Plain, locale-independent decimal ("1234.500" for KWD, "1234.50" for EGP, "1234" for JPY). */
+fun minorToPlainDecimal(amountMinor: Long, currency: String?): String =
+    BigDecimal.valueOf(amountMinor, currencyFractionDigits(currency)).toPlainString()
+
+/**
+ * Parses a user- or model-supplied decimal amount into minor units of [currency].
+ *
+ * - Normalizes Arabic-Indic / Persian digits and separators.
+ * - Treats a single comma followed by 1–2 digits (and no dot) as a decimal comma ("245,50").
+ * - Treats other commas as grouping separators ("1,234.50", "1,234,567").
+ * - Rejects NaN, Infinity, non-positive and oversized values instead of throwing.
+ */
+fun parseAmountToMinor(input: String, currency: String? = null): Long? {
+    val normalized = normalizeAmountDigits(input).trim().replace(" ", "")
+    if (normalized.isEmpty()) return null
+    val canonical = if (
+        normalized.count { it == ',' } == 1 &&
+        !normalized.contains('.') &&
+        normalized.substringAfter(',').length in 1..2
+    ) {
+        normalized.replace(',', '.')
+    } else {
+        normalized.replace(",", "")
+    }
+    if (canonical.any { !(it.isDigit() || it == '.' || it == '-' || it == '+' || it == 'e' || it == 'E') }) {
+        return null
+    }
+    val decimal = canonical.toBigDecimalOrNull() ?: return null
+    if (decimal.signum() <= 0 || decimal > BigDecimal.valueOf(MAX_AMOUNT_MAJOR)) return null
+    val minor = decimalToMinor(decimal, currency) ?: return null
+    return minor.takeIf { it > 0L }
+}
+
+private fun normalizeAmountDigits(input: String): String {
+    val sb = StringBuilder(input.length)
+    for (ch in input) {
+        when (ch) {
+            in '٠'..'٩' -> sb.append('0' + (ch - '٠'))
+            in '۰'..'۹' -> sb.append('0' + (ch - '۰'))
+            '٫' -> sb.append('.')
+            '٬' -> sb.append(',')
+            else -> sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
 fun formatMinorAmount(amountMinor: Long, currency: String): String {
-    val negative = amountMinor < 0
-    val absMinor = abs(amountMinor)
-    val major = absMinor / 100
-    val minor = absMinor % 100
-    val formattedNumber = String.format(Locale.US, "%,d.%02d", major, minor)
-    val sign = if (negative) "-" else ""
+    val digits = currencyFractionDigits(currency)
+    val absValue = BigDecimal.valueOf(amountMinor, digits).abs()
+    val formattedNumber = String.format(Locale.US, "%,.${digits}f", absValue)
+    val sign = if (amountMinor < 0) "-" else ""
     return "$sign$currency $formattedNumber"
 }

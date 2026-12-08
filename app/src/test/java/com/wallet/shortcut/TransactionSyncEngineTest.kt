@@ -13,17 +13,15 @@ import com.wallet.shortcut.parser.AiParseOutcome
 import com.wallet.shortcut.parser.AiTransactionParser
 import com.wallet.shortcut.parser.HeuristicTransactionParser
 import com.wallet.shortcut.parser.TransactionSyncEngine
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class TransactionSyncEngineTest {
 
     private lateinit var context: Context
@@ -42,7 +40,7 @@ class TransactionSyncEngineTest {
     }
 
     @Test
-    fun usesAiParserWhenReadyAndValid() = runBlocking {
+    fun usesAiParserWhenReadyAndValid() = runTest {
         db.enqueueRawNotification(
             packageName = "com.cib.pay",
             appLabel = "CIB",
@@ -82,7 +80,7 @@ class TransactionSyncEngineTest {
     }
 
     @Test
-    fun fallsBackToHeuristicWhenAiFailsOrHallucinatesAndUpgradesOnReparse() = runBlocking {
+    fun fallsBackToHeuristicWhenAiFailsOrHallucinatesAndUpgradesOnReparse() = runTest {
         db.enqueueRawNotification(
             packageName = "com.nbe.pay",
             appLabel = "NBE",
@@ -95,7 +93,7 @@ class TransactionSyncEngineTest {
             status = AiParserStatus.READY,
             parseBlock = { _, title, body ->
                 // Simulate hallucination rejected by guardrail
-                if (!HeuristicTransactionParser.verifyAmountInText(99999L, title, body)) {
+                if (!HeuristicTransactionParser.verifyAmountInText(99999L, "EGP", title, body)) {
                     AiParseOutcome.Failed("AI amount did not match notification text")
                 } else {
                     AiParseOutcome.Failed("Unexpected")
@@ -139,7 +137,7 @@ class TransactionSyncEngineTest {
     }
 
     @Test
-    fun ignoresPromotionalNotificationsWhenAiMarksFalse() = runBlocking {
+    fun ignoresPromotionalNotificationsWhenAiMarksFalse() = runTest {
         db.enqueueRawNotification(
             packageName = "com.cib.pay",
             appLabel = "CIB",

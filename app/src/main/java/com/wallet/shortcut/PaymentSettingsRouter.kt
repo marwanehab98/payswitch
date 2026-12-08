@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.service.quicksettings.TileService
+import androidx.datastore.preferences.core.stringPreferencesKey
 
 enum class SwitchTarget(
     val prefValue: String,
@@ -40,22 +41,16 @@ object PaymentSettingsRouter {
     const val EXTRA_TARGET = "com.wallet.shortcut.EXTRA_TARGET"
     const val GOOGLE_WALLET_PACKAGE = "com.google.android.apps.walletnfcrel"
 
-    private const val PREFS_NAME = "wallet_shortcut_prefs"
-    private const val KEY_TARGET = "selected_target"
+    private val KEY_TARGET = stringPreferencesKey("selected_target")
 
     fun getSelectedTarget(context: Context): SwitchTarget {
-        val raw = context
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_TARGET, null)
+        val raw = AppPreferences.read(context)[KEY_TARGET]
         return SwitchTarget.fromValue(raw) ?: SwitchTarget.NFC_PAYMENTS
     }
 
+    /** Blocking write; call off the main thread. */
     fun setSelectedTarget(context: Context, target: SwitchTarget) {
-        context
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_TARGET, target.prefValue)
-            .apply()
+        AppPreferences.edit(context) { it[KEY_TARGET] = target.prefValue }
 
         requestTileRefresh(context)
     }

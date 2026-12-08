@@ -2,15 +2,36 @@ package com.wallet.shortcut.parser
 
 import com.wallet.shortcut.data.ParsedTransactionCandidate
 import com.wallet.shortcut.data.SpendingCategory
+import com.wallet.shortcut.data.decimalToMinor
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
 object HeuristicTransactionParser {
 
     private val OTP_ONLY_REGEX = Regex(
         """(?i)\b(otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|security\s+code|auth(?:entication)?\s+code)\b|كود\s+التحقق|رمز\s+التحقق|كلمة\s+المرور\s+لمرة\s+واحدة|الرقم\s+السري\s+المتغير"""
     )
+
+    /**
+     * An OTP keyword that is followed (via "is", ":", "=", "هو") or preceded ("123456 is your OTP")
+     * by an actual 4–8 digit code. This identifies 3-D Secure / verification messages even when they
+     * quote a purchase amount, without rejecting purchase alerts that merely say "never share your OTP".
+     */
+    private val OTP_CODE_REGEX = Regex(
+        """(?i)(?:\b(?:otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|security\s+code|auth(?:entication)?\s+code|passcode)\b.{0,60}?(?:\bis\b|:|=)\s*\d{4,8}(?![\d.,])|(?<![\d.,])\d{4,8}\s+is\s+(?:your\s+)?(?:otp|one[- ]time|verification|security|auth)|(?:كود|رمز)\s+(?:التحقق|التفعيل|المرور).{0,40}?(?:هو|:)\s*\d{4,8}(?![\d.,]))"""
+    )
+
+    /** A balance keyword immediately before an amount ("Avail. bal: EGP 900", "الرصيد المتاح 900"). */
+    private val BALANCE_PREFIX_REGEX = Regex(
+        """(?i)(?:\bbal(?:ance)?\.?|\bavail(?:able)?\.?(?:\s+bal(?:ance)?\.?)?|الرصيد(?:\s+المتاح)?|المتاح)\s*(?:is|:|-|=|هو)?\s*$"""
+    )
+
+    /**
+     * Short or ambiguous category keywords ("we", "lab", "mobil", "2b", …). They only count when they
+     * appear as a whole word in the merchant name, never as substrings or inside the free-text body
+     * ("mobile wallet", "we charged", "B.Laban", hex reference numbers).
+     */
+    private val WHOLE_WORD_KEYWORDS = setOf("mobil", "we", "lab", "2b", "bim", "tbs", "kfc", "vox", "e&", "h&m")
 
     private val NON_PURCHASE_REGEX = Regex(
         """(?i)\b(declined|failed|unsuccessful|rejected|insufficient\s+(?:funds|balance)|invalid\s+pin|wrong\s+pin|promo(?:tion)?|special\s+offer|discount\s+code|win\s+up\s+to|cashback\s+offer|logged\s+in|new\s+login|password\s+changed)\b|مرفوض|فشلت|رصيد\s+غير\s+كاف|عرض\s+خاص|خصم\s+يصل|تم\s+تسجيل\s+الدخول"""
@@ -22,16 +43,16 @@ object HeuristicTransactionParser {
 
     // Matches currency before amount: "EGP 145.50", "LE 250", "$12.99", "ج.م 150"
     private val CURRENCY_BEFORE_AMOUNT = Regex(
-        """(?i)(?:^|[\s:(])(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|QAR|\$|€|£|ج\.?\s*م\.?|جنيه(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """(?i)(?:^|[\s:(])(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)"""
     )
 
     // Matches amount before currency: "145.50 EGP", "250 LE", "145.50 ج.م", "200 جنيه مصري"
     private val AMOUNT_BEFORE_CURRENCY = Regex(
-        """(?i)([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|QAR|\$|€|£|ج\.?\s*م\.?|جنيه(?:ا|اً)?(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)(?:$|[\s.,،؛)!])"""
+        """(?i)([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)\s*(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:ا|اً)?(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)(?:$|[\s.,،؛)!])"""
     )
 
     private val ANY_NUMBER_REGEX = Regex(
-        """([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)"""
+        """([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)"""
     )
 
     private val CARD_LAST4_REGEX = Regex(
@@ -39,8 +60,12 @@ object HeuristicTransactionParser {
     )
 
     private val MERCHANT_PATTERNS = listOf(
-        Regex("""(?i)\b(?:payment\s+made\s+to|paid\s+to|transfer(?:red)?\s+to|sent\s+to|at|from|merchant:?)\s+([^\n\r,.،؛]+?)(?=\s+(?:on\s+\d|using\s+|with\s+card|card\s+|avail|available|bal(?:ance)?|ending\s+in|\*{2,}|ref\b)|[.,،؛\n\r]|$)"""),
-        Regex("""(?:لدى|في|من\s+تاجر|بمتجر|إلى)\s+([^\n\r,.،؛]+?)(?=\s+(?:بتاريخ|ببطاقة|بالبطاقة|الرصيد|المتاح|في\s+\d|\*{2,})|[.,،؛\n\r]|$)""")
+        Regex(
+            """(?i)\b(?:payment\s+made\s+to|paid\s+to|transfer(?:red)?\s+to|sent\s+to|at|from|merchant:?)\s+([^\n\r,.،؛]+?)(?=\s+(?:on\s+\d|using\s+|with\s+card|card\s+|avail|available|bal(?:ance)?|ending\s+in|\*{2,}|ref\b)|[.,،؛\n\r]|$)"""
+        ),
+        Regex(
+            """(?:لدى|في|من\s+تاجر|بمتجر|إلى)\s+([^\n\r,.،؛]+?)(?=\s+(?:بتاريخ|ببطاقة|بالبطاقة|الرصيد|المتاح|في\s+\d|\*{2,})|[.,،؛\n\r]|$)"""
+        )
     )
 
     fun normalizeDigits(input: String): String {
@@ -70,8 +95,9 @@ object HeuristicTransactionParser {
             AMOUNT_BEFORE_CURRENCY.containsMatchIn(combined)
         val hasPurchaseCue = PURCHASE_CUE_REGEX.containsMatchIn(combined)
 
-        if (OTP_ONLY_REGEX.containsMatchIn(combined) && !hasCurrency && !hasPurchaseCue) {
-            return false
+        if (OTP_ONLY_REGEX.containsMatchIn(combined)) {
+            if (OTP_CODE_REGEX.containsMatchIn(combined)) return false
+            if (!hasCurrency && !hasPurchaseCue) return false
         }
         return true
     }
@@ -80,13 +106,13 @@ object HeuristicTransactionParser {
      * Anti-hallucination guardrail: verifies an AI-extracted amount actually appears as a number
      * in the normalized notification text (within 1 minor unit for rounding).
      */
-    fun verifyAmountInText(amountMinor: Long, title: String, body: String): Boolean {
+    fun verifyAmountInText(amountMinor: Long, currency: String, title: String, body: String): Boolean {
         if (amountMinor <= 0L) return false
         val normalized = normalizeDigits("$title $body")
         for (match in ANY_NUMBER_REGEX.findAll(normalized)) {
             val cleaned = match.groupValues[1].replace(",", "")
-            val parsed = cleaned.toDoubleOrNull() ?: continue
-            val candidateMinor = (parsed * 100.0).roundToLong()
+            val parsed = cleaned.toBigDecimalOrNull() ?: continue
+            val candidateMinor = decimalToMinor(parsed, currency) ?: continue
             if (abs(candidateMinor - amountMinor) <= 1L) {
                 return true
             }
@@ -97,15 +123,18 @@ object HeuristicTransactionParser {
     fun normalizeCurrency(raw: String?): String {
         if (raw.isNullOrBlank()) return "EGP"
         val cleaned = raw.trim().uppercase(Locale.ROOT).replace(" ", "")
+        // Arabic shorthands may be written with or without dots/spaces: "ر.س", "ر س", "رس".
+        val compactArabic = cleaned.replace(".", "")
         return when {
             cleaned == "EGP" || cleaned == "LE" || cleaned == "L.E" || cleaned == "L.E." ||
-                raw.contains("ج.م") || raw.contains("جم") || raw.contains("جنيه") -> "EGP"
+                compactArabic.contains("جم") || compactArabic.contains("جنيه") -> "EGP"
 
             cleaned == "USD" || cleaned == "$" -> "USD"
             cleaned == "EUR" || cleaned == "€" -> "EUR"
             cleaned == "GBP" || cleaned == "£" -> "GBP"
-            cleaned == "SAR" || raw.contains("ر.س") -> "SAR"
-            cleaned == "AED" || raw.contains("د.إ") -> "AED"
+            cleaned == "SAR" || compactArabic.contains("رس") -> "SAR"
+            cleaned == "AED" || compactArabic.contains("دإ") -> "AED"
+            cleaned == "KWD" || compactArabic.contains("دك") -> "KWD"
             cleaned.length == 3 && cleaned.all { it in 'A'..'Z' } -> cleaned
             else -> "EGP"
         }
@@ -127,7 +156,9 @@ object HeuristicTransactionParser {
         val amountAndCurrency = extractAmountAndCurrency(combined)
         val hasPurchaseCue = PURCHASE_CUE_REGEX.containsMatchIn(combined)
 
-        if (OTP_ONLY_REGEX.containsMatchIn(combined) && amountAndCurrency == null) {
+        if (OTP_ONLY_REGEX.containsMatchIn(combined) &&
+            (amountAndCurrency == null || OTP_CODE_REGEX.containsMatchIn(combined))
+        ) {
             return ParsedTransactionCandidate(isTransaction = false)
         }
 
@@ -160,48 +191,43 @@ object HeuristicTransactionParser {
 
     fun inferCategory(merchant: String, fullText: String = ""): SpendingCategory {
         val text = "$merchant $fullText".lowercase(Locale.ROOT)
+        val merchantText = merchant.lowercase(Locale.ROOT)
+        fun containsAny(vararg needles: String) = containsKeyword(text, merchantText, needles)
         return when {
             containsAny(
-                text,
                 "carrefour", "seoudi", "metro market", "spinneys", "gourmet", "kazyon",
                 "hyper one", "hyperone", "fathalla", "bim", "oscar", "supermarket",
                 "breadfast", "grocery", "سوبر ماركت", "كارفور", "سعودي", "كازيون", "هايبر"
             ) -> SpendingCategory.GROCERIES
 
             containsAny(
-                text,
                 "starbucks", "costa", "cilantro", "tbs", "dunkin", "mcdonald", "kfc",
                 "burger king", "pizza", "talabat", "elmenus", "bazooka", "buffalo",
                 "restaurant", "cafe", "coffee", "bakery", "مطعم", "كافيه", "طلبات", "ستاربكس"
             ) -> SpendingCategory.FOOD_DINING
 
             containsAny(
-                text,
                 "uber", "careem", "indrive", "didi", "swvl", "chillout", "wataniya", "watania",
                 "wat ind", "totalenergies", "mobil", "emarat misr", "shell", "taqa", "fuel", "petrol",
                 "parking", "metro", "transit", "اوبر", "كريم", "بنزين", "وطنية"
             ) -> SpendingCategory.TRANSPORT
 
             containsAny(
-                text,
                 "seif", "el ezaby", "elezaby", "19011", "roshdy", "pharmacy", "hospital",
                 "clinic", "medical", "lab", "almokhtabar", "al borg", "صيدلية", "العزبي", "سيف", "مستشفى"
             ) -> SpendingCategory.HEALTH
 
             containsAny(
-                text,
-                "vodafone", "orange", "etisalat", "e&", "telecom", "we ", "fawry",
+                "vodafone", "orange", "etisalat", "e&", "telecom", "we", "fawry",
                 "electricity", "water", "gas bill", "internet", "فودافون", "اورنج", "اتصالات", "فوري", "فاتورة"
             ) -> SpendingCategory.BILLS_UTILITIES
 
             containsAny(
-                text,
                 "netflix", "spotify", "anghami", "shahid", "watch it", "vox", "cinema",
                 "playstation", "steam", "xbox", "youtube", "سينما", "نتفلكس", "شاهد"
             ) -> SpendingCategory.ENTERTAINMENT
 
             containsAny(
-                text,
                 "amazon", "noon", "jumia", "zara", "h&m", "ikea", "lc waikiki", "defacto",
                 "adidas", "nike", "pull&bear", "bershka", "b.tech", "2b", "tradeline",
                 "mall", "store", "امازون", "نون", "ايكيا"
@@ -212,26 +238,27 @@ object HeuristicTransactionParser {
     }
 
     private fun extractAmountAndCurrency(text: String): Pair<Long, String>? {
-        val beforeMatch = CURRENCY_BEFORE_AMOUNT.find(text)
-        val afterMatch = AMOUNT_BEFORE_CURRENCY.find(text)
-
-        val chosen = when {
-            beforeMatch != null && afterMatch != null -> {
-                if (beforeMatch.range.first <= afterMatch.range.first) {
-                    beforeMatch.groupValues[2] to beforeMatch.groupValues[1]
-                } else {
-                    afterMatch.groupValues[1] to afterMatch.groupValues[2]
-                }
+        // (position, amount, currency) for every amount/currency pair, in reading order
+        val candidates = (
+            CURRENCY_BEFORE_AMOUNT.findAll(text).map {
+                Triple(it.groups[1]?.range?.first ?: it.range.first, it.groupValues[2], it.groupValues[1])
+            } + AMOUNT_BEFORE_CURRENCY.findAll(text).map {
+                Triple(it.groups[1]?.range?.first ?: it.range.first, it.groupValues[1], it.groupValues[2])
             }
-            beforeMatch != null -> beforeMatch.groupValues[2] to beforeMatch.groupValues[1]
-            afterMatch != null -> afterMatch.groupValues[1] to afterMatch.groupValues[2]
-            else -> null
-        } ?: return null
+            ).sortedBy { it.first }.toList()
+        if (candidates.isEmpty()) return null
 
-        val numeric = chosen.first.replace(",", "").toDoubleOrNull() ?: return null
-        val minor = (numeric * 100.0).roundToLong()
+        // Skip amounts labelled as a balance ("Avail bal EGP 900") so the purchase amount wins.
+        val purchase = candidates.firstOrNull { (start, _, _) ->
+            !BALANCE_PREFIX_REGEX.containsMatchIn(text.substring(maxOf(0, start - 30), start))
+        } ?: return null
+        val chosen = purchase.second to purchase.third
+
+        val currency = normalizeCurrency(chosen.second)
+        val numeric = chosen.first.replace(",", "").toBigDecimalOrNull() ?: return null
+        val minor = decimalToMinor(numeric, currency) ?: return null
         if (minor <= 0L) return null
-        return minor to normalizeCurrency(chosen.second)
+        return minor to currency
     }
 
     private fun extractMerchant(title: String, body: String, appLabel: String): String {
@@ -275,8 +302,15 @@ object HeuristicTransactionParser {
             lower.contains("دفع")
     }
 
-    private fun containsAny(haystack: String, vararg needles: String): Boolean {
-        return needles.any { haystack.contains(it) }
+    private val wholeWordPatterns = WHOLE_WORD_KEYWORDS.associateWith { keyword ->
+        Regex("(?<![\\p{L}\\p{N}])${Regex.escape(keyword)}(?![\\p{L}\\p{N}])")
+    }
+
+    private fun containsKeyword(text: String, merchantText: String, needles: Array<out String>): Boolean {
+        return needles.any { needle ->
+            val pattern = wholeWordPatterns[needle]
+            pattern?.containsMatchIn(merchantText) ?: text.contains(needle)
+        }
     }
 
     private val GENERIC_TITLES = setOf(

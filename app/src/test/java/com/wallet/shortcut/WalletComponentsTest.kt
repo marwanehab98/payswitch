@@ -4,11 +4,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,10 +20,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class WalletComponentsTest {
 
     private lateinit var context: Context
@@ -33,6 +35,36 @@ class WalletComponentsTest {
             .commit()
         registerSettingsHandler(Settings.ACTION_NFC_PAYMENT_SETTINGS)
         registerSettingsHandler(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        // Run the tile's background lookup inline so assertions see the refreshed tile.
+        WalletTileService.backgroundDispatcher = Dispatchers.Unconfined
+    }
+
+    @After
+    fun tearDown() {
+        WalletTileService.resetForTests()
+    }
+
+    @Test
+    fun lockScreenActivityRejectsUnexpectedIntents() {
+        PaymentSettingsRouter.setSelectedTarget(context, SwitchTarget.NFC_PAYMENTS)
+
+        listOf(
+            Intent(Intent.ACTION_SEND).setClass(context, LockScreenWalletActivity::class.java),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+                .setClass(context, LockScreenWalletActivity::class.java)
+        ).forEach { intent ->
+            val activity = Robolectric.buildActivity(LockScreenWalletActivity::class.java, intent).create().get()
+            assertTrue(activity.isFinishing)
+            assertNull("must not launch anything for ${intent.action}", shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun lockScreenActivityAcceptsShortcutViewIntent() {
+        val intent = Intent(Intent.ACTION_VIEW).setClass(context, LockScreenWalletActivity::class.java)
+            .putExtra(PaymentSettingsRouter.EXTRA_TARGET, SwitchTarget.NFC_PAYMENTS.prefValue)
+        val activity = Robolectric.buildActivity(LockScreenWalletActivity::class.java, intent).create().get()
+        assertEquals(Settings.ACTION_NFC_PAYMENT_SETTINGS, shadowOf(activity).nextStartedActivity.action)
     }
 
     @Test

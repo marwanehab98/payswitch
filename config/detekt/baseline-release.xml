@@ -1,0 +1,76 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:HeuristicTransactionParser.kt:HeuristicTransactionParser$cleanedTitle.isNotBlank() &amp;&amp; !cleanedTitle.equals(appLabel, ignoreCase = true) &amp;&amp; !cleanedTitle.any { it.isDigit() } &amp;&amp; !GENERIC_TITLES.any { cleanedTitle.equals(it, ignoreCase = true) }</ID>
+    <ID>ComplexCondition:PaySwitchDatabase.kt:PaySwitchDatabase.Companion$safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }</ID>
+    <ID>ComplexCondition:TransactionModels.kt:canonical.any { !(it.isDigit() || it == '.' || it == '-' || it == '+' || it == 'e' || it == 'E') }</ID>
+    <ID>CyclomaticComplexMethod:ActivityScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ActivityTabContent</ID>
+    <ID>CyclomaticComplexMethod:HeuristicTransactionParser.kt:HeuristicTransactionParser$fun normalizeCurrency: String</ID>
+    <ID>CyclomaticComplexMethod:PreferencesScreen.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun PreferencesScreen</ID>
+    <ID>CyclomaticComplexMethod:TransactionModels.kt:SpendingCategory.Companion$fun fromName: SpendingCategory</ID>
+    <ID>CyclomaticComplexMethod:TransactionModels.kt:fun parseAmountToMinor: Long?</ID>
+    <ID>CyclomaticComplexMethod:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$fun discoverWalletApps: List&lt;DiscoveredWalletApp&gt;</ID>
+    <ID>CyclomaticComplexMethod:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$fun resolveDefaultWalletApp: DiscoveredWalletApp?</ID>
+    <ID>CyclomaticComplexMethod:WalletSettingsTab.kt:@Composable internal fun WalletSettingsTab</ID>
+    <ID>InjectDispatcher:AppIconCache.kt:IO</ID>
+    <ID>InjectDispatcher:AppPreferences.kt:AppPreferences$IO</ID>
+    <ID>InjectDispatcher:PaySwitchNotificationListener.kt:PaySwitchNotificationListener$IO</ID>
+    <ID>InjectDispatcher:WalletTileService.kt:WalletTileService.Companion$IO</ID>
+    <ID>LongMethod:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$fun discoverWalletApps: List&lt;DiscoveredWalletApp&gt;</ID>
+    <ID>LongParameterList:ActivityScreen.kt:internal fun groupTransactionsByDay: List&lt;Pair&lt;String, List&lt;TransactionRecord&gt;&gt;&gt;</ID>
+    <ID>LongParameterList:PaySwitchDatabase.kt:PaySwitchDatabase$fun enqueueRawNotification: Long</ID>
+    <ID>LongParameterList:PaySwitchDatabase.kt:PaySwitchDatabase$private fun SupportSQLiteDatabase.queryTable: Cursor</ID>
+    <ID>LongParameterList:WalletViewModel.kt:WalletViewModel</ID>
+    <ID>LoopWithTooManyJumpStatements:HeuristicTransactionParser.kt:HeuristicTransactionParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:TrackedAppsPreferences.kt:TrackedAppsPreferences$for</ID>
+    <ID>LoopWithTooManyJumpStatements:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$for</ID>
+    <ID>MagicNumber:DatabaseEncryption.kt:DatabaseEncryption$256</ID>
+    <ID>MagicNumber:GeminiNanoTransactionParser.kt:GeminiNanoTransactionParser$160</ID>
+    <ID>MagicNumber:HeuristicTransactionParser.kt:HeuristicTransactionParser$3</ID>
+    <ID>MagicNumber:HeuristicTransactionParser.kt:HeuristicTransactionParser$60</ID>
+    <ID>MagicNumber:TransactionModels.kt:3</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?:لدى|في|من\s+تاجر|بمتجر|إلى)\s+([^\n\r,.،؛]+?)(?=\s+(?:بتاريخ|ببطاقة|بالبطاقة|الرصيد|المتاح|في\s+\d|\*{2,})|[.,،؛\n\r]|$)"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)(?:\b(?:otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|security\s+code|auth(?:entication)?\s+code|passcode)\b.{0,60}?(?:\bis\b|:|=)\s*\d{4,8}(?![\d.,])|(?&lt;![\d.,])\d{4,8}\s+is\s+(?:your\s+)?(?:otp|one[- ]time|verification|security|auth)|(?:كود|رمز)\s+(?:التحقق|التفعيل|المرور).{0,40}?(?:هو|:)\s*\d{4,8}(?![\d.,]))"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)(?:^|[\s:(])(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)\s*(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:ا|اً)?(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)(?:$|[\s.,،؛)!])"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)\b(?:payment\s+made\s+to|paid\s+to|transfer(?:red)?\s+to|sent\s+to|at|from|merchant:?)\s+([^\n\r,.،؛]+?)(?=\s+(?:on\s+\d|using\s+|with\s+card|card\s+|avail|available|bal(?:ance)?|ending\s+in|\*{2,}|ref\b)|[.,،؛\n\r]|$)"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)\b(declined|failed|unsuccessful|rejected|insufficient\s+(?:funds|balance)|invalid\s+pin|wrong\s+pin|promo(?:tion)?|special\s+offer|discount\s+code|win\s+up\s+to|cashback\s+offer|logged\s+in|new\s+login|password\s+changed)\b|مرفوض|فشلت|رصيد\s+غير\s+كاف|عرض\s+خاص|خصم\s+يصل|تم\s+تسجيل\s+الدخول"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)\b(otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|security\s+code|auth(?:entication)?\s+code)\b|كود\s+التحقق|رمز\s+التحقق|كلمة\s+المرور\s+لمرة\s+واحدة|الرقم\s+السري\s+المتغير"""</ID>
+    <ID>MaxLineLength:HeuristicTransactionParser.kt:HeuristicTransactionParser$"""(?i)\b(spent|paid|purchase|purchased|charged|debited|payment|transaction|approved|pos|tap\s*(?:&amp;|to)?\s*pay|contactless|withdrawn|transfer\s+to)\b|تم\s+خصم|عملية\s+شراء|تم\s+الدفع|تم\s+سحب|مدفوعات|مشتريات|بمبلغ|بقيمة"""</ID>
+    <ID>NestedBlockDepth:PaySwitchDatabase.kt:PaySwitchDatabase$fun upsertTransaction: Long</ID>
+    <ID>ReturnCount:AppPreferences.kt:AppPreferences$fun store: DataStore&lt;Preferences&gt;</ID>
+    <ID>ReturnCount:DatabaseEncryption.kt:DatabaseEncryption$@VisibleForTesting internal fun isPlaintextDatabase: Boolean</ID>
+    <ID>ReturnCount:DatabaseEncryption.kt:DatabaseEncryption$private fun unwrapExistingPassphrase: String?</ID>
+    <ID>ReturnCount:GeminiNanoTransactionParser.kt:GeminiNanoTransactionParser.Companion$internal fun parseModelJsonResponse: AiParseOutcome</ID>
+    <ID>ReturnCount:HeuristicTransactionParser.kt:HeuristicTransactionParser$fun parse: ParsedTransactionCandidate</ID>
+    <ID>ReturnCount:HeuristicTransactionParser.kt:HeuristicTransactionParser$fun shouldQueueNotification: Boolean</ID>
+    <ID>ReturnCount:HeuristicTransactionParser.kt:HeuristicTransactionParser$fun verifyAmountInText: Boolean</ID>
+    <ID>ReturnCount:HeuristicTransactionParser.kt:HeuristicTransactionParser$private fun extractAmountAndCurrency: Pair&lt;Long, String&gt;?</ID>
+    <ID>ReturnCount:HeuristicTransactionParser.kt:HeuristicTransactionParser$private fun extractMerchant: String</ID>
+    <ID>ReturnCount:LockScreenWalletActivity.kt:LockScreenWalletActivity.Companion$fun isExpectedLaunch: Boolean</ID>
+    <ID>ReturnCount:PaySwitchNotificationListener.kt:PaySwitchNotificationListener.Companion$internal fun processNotification: Boolean</ID>
+    <ID>ReturnCount:TransactionModels.kt:SpendingCategory.Companion$fun fromName: SpendingCategory</ID>
+    <ID>ReturnCount:TransactionModels.kt:fun parseAmountToMinor: Long?</ID>
+    <ID>ReturnCount:TransactionSyncEngine.kt:TransactionSyncEngine$private suspend fun parseSingleNotification: Pair&lt;RawNotificationStatus, String?&gt;</ID>
+    <ID>ReturnCount:TransactionSyncEngine.kt:TransactionSyncEngine$suspend fun reparseSingleTransaction: TransactionRecord?</ID>
+    <ID>ReturnCount:TransactionSyncEngine.kt:TransactionSyncEngine$suspend fun testParse: TestParseResult</ID>
+    <ID>ReturnCount:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$fun resolveDefaultWalletApp: DiscoveredWalletApp?</ID>
+    <ID>ReturnCount:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$private fun defaultIsDefaultPaymentService: Boolean</ID>
+    <ID>ReturnCount:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$private fun detectDefaultPaymentPackage: String?</ID>
+    <ID>ReturnCount:WalletDiscoveryRepository.kt:WalletDiscoveryRepository$private fun parseIsPaymentCategory: Boolean</ID>
+    <ID>StringShouldBeRawString:GeminiNanoTransactionParser.kt:GeminiNanoTransactionParser.Companion$"[\\p{Cntrl}&amp;&amp;[^\\n\\t]]"</ID>
+    <ID>StringShouldBeRawString:HeuristicTransactionParser.kt:HeuristicTransactionParser$"(?&lt;![\\p{L}\\p{N}])${Regex.escape(keyword)}(?![\\p{L}\\p{N}])"</ID>
+    <ID>StringShouldBeRawString:PaySwitchDatabase.kt:PaySwitchDatabase.Companion$"\"${safe.replace("\"", "\"\"")}\""</ID>
+    <ID>TooGenericExceptionCaught:DatabaseEncryption.kt:DatabaseEncryption$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:GeminiNanoTransactionParser.kt:GeminiNanoTransactionParser$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:GeminiNanoTransactionParser.kt:GeminiNanoTransactionParser.Companion$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:GeminiNanoTransactionParser.kt:t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WalletViewModel.kt:WalletViewModel$t: Throwable</ID>
+    <ID>TooManyFunctions:PaySwitchDatabase.kt:PaySwitchDatabase : AutoCloseable</ID>
+    <ID>TooManyFunctions:WalletDiscoveryRepository.kt:WalletDiscoveryRepository</ID>
+    <ID>TooManyFunctions:WalletPreferencesActivity.kt:WalletPreferencesActivity$&lt;no name provided&gt; : WalletScreenActions</ID>
+    <ID>TooManyFunctions:WalletScreenContract.kt:WalletScreenActions</ID>
+    <ID>TooManyFunctions:WalletViewModel.kt:WalletViewModel : ViewModel</ID>
+  </CurrentIssues>
+</SmellBaseline>

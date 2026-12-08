@@ -12,6 +12,9 @@ import android.nfc.cardemulation.CardEmulation
 import android.nfc.cardemulation.HostApduService
 import android.nfc.cardemulation.OffHostApduService
 import android.provider.Settings
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
 
 data class DiscoveredWalletApp(
@@ -24,20 +27,24 @@ data class DiscoveredWalletApp(
 )
 
 object WalletDiscoveryRepository {
-    private const val PREFS_NAME = "wallet_shortcut_prefs"
-    private const val KEY_HIDDEN_PACKAGES = "hidden_wallet_packages"
-    private const val KEY_SHOWN_PACKAGES = "shown_wallet_packages"
+    private val KEY_HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_wallet_packages")
+    private val KEY_SHOWN_PACKAGES = stringSetPreferencesKey("shown_wallet_packages")
     private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
     private const val GMS_PACKAGE = "com.google.android.gms"
     private const val GMS_TAP_AND_PAY_HCE_SERVICE =
         "com.google.android.gms.tapandpay.hce.service.TpHceService"
     private const val SECURE_NFC_PAYMENT_DEFAULT_COMPONENT = "nfc_payment_default_component"
 
-    internal var isDefaultPaymentServiceChecker: (Context, ComponentName) -> Boolean =
+    private val platformDefaultServiceChecker: (Context, ComponentName) -> Boolean =
         ::defaultIsDefaultPaymentService
 
+    /** Test seam; read from the tile, listener and UI threads. */
+    @Volatile
+    internal var isDefaultPaymentServiceChecker: (Context, ComponentName) -> Boolean =
+        platformDefaultServiceChecker
+
     internal fun resetDefaultServiceChecker() {
-        isDefaultPaymentServiceChecker = ::defaultIsDefaultPaymentService
+        isDefaultPaymentServiceChecker = platformDefaultServiceChecker
     }
 
     fun discoverWalletApps(context: Context): List<DiscoveredWalletApp> {
@@ -112,31 +119,65 @@ object WalletDiscoveryRepository {
         }.sortedWith(
             compareByDescending<DiscoveredWalletApp> { it.isGoogleWallet }
                 .thenByDescending { it.isPaymentCategory }
-                .thenBy { it.label.lowercase() }
+                .thenBy { it.label.lowercase(Locale.ROOT) }
         )
     }
 
+    /**
+     * Fast path for the Quick Settings tile: finds only the default payment app. Unlike
+     * [discoverWalletApps] it skips AID-group XML parsing and label lookups for every other wallet.
+     */
     fun resolveDefaultWalletApp(context: Context): DiscoveredWalletApp? {
-        return discoverWalletApps(context).firstOrNull { it.isDefault }
+        val pm = context.packageManager
+        val selfPackage = context.packageName
+        val googleWalletPkg = PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE
+        val serviceComponentsByPkg = LinkedHashMap<String, MutableList<ComponentName>>()
+        val flags = PackageManager.ResolveInfoFlags.of(0)
+        for (action in listOf(HostApduService.SERVICE_INTERFACE, OffHostApduService.SERVICE_INTERFACE)) {
+            val services = runCatching { pm.queryIntentServices(Intent(action), flags) }.getOrDefault(emptyList())
+            for (resolveInfo in services) {
+                val serviceInfo = resolveInfo.serviceInfo ?: continue
+                val pkg = serviceInfo.packageName ?: continue
+                val serviceName = serviceInfo.name ?: continue
+                if (pkg == selfPackage) continue
+                serviceComponentsByPkg.getOrPut(pkg) { mutableListOf() }.add(ComponentName(pkg, serviceName))
+            }
+        }
+        val googleWalletInstalled = pm.getLaunchIntentForPackage(googleWalletPkg) != null
+        val pkg = detectDefaultPaymentPackage(context, serviceComponentsByPkg, googleWalletInstalled)
+            ?: return null
+        // Same visibility rule as discovery: only launchable apps are surfaced.
+        if (pm.getLaunchIntentForPackage(pkg) == null) return null
+        val label = resolveAppLabel(pm, pkg) ?: return null
+        val visible = when (pkg) {
+            in getStringSet(context, KEY_HIDDEN_PACKAGES) -> false
+            else -> true
+        }
+        return DiscoveredWalletApp(
+            packageName = pkg,
+            label = label,
+            isPaymentCategory = true,
+            isGoogleWallet = pkg == googleWalletPkg,
+            isVisible = visible,
+            isDefault = true
+        )
     }
 
+    /** Blocking, atomic read-modify-write; call off the main thread. */
     fun setAppVisible(context: Context, packageName: String, visible: Boolean) {
-        val hidden = getStringSet(context, KEY_HIDDEN_PACKAGES).toMutableSet()
-        val shown = getStringSet(context, KEY_SHOWN_PACKAGES).toMutableSet()
-
-        if (visible) {
-            hidden.remove(packageName)
-            shown.add(packageName)
-        } else {
-            shown.remove(packageName)
-            hidden.add(packageName)
+        AppPreferences.edit(context) { prefs ->
+            val hidden = prefs[KEY_HIDDEN_PACKAGES].orEmpty().toMutableSet()
+            val shown = prefs[KEY_SHOWN_PACKAGES].orEmpty().toMutableSet()
+            if (visible) {
+                hidden.remove(packageName)
+                shown.add(packageName)
+            } else {
+                shown.remove(packageName)
+                hidden.add(packageName)
+            }
+            prefs[KEY_HIDDEN_PACKAGES] = hidden
+            prefs[KEY_SHOWN_PACKAGES] = shown
         }
-
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(KEY_HIDDEN_PACKAGES, hidden)
-            .putStringSet(KEY_SHOWN_PACKAGES, shown)
-            .apply()
     }
 
     fun buildLaunchIntent(context: Context, packageName: String): Intent? {
@@ -168,11 +209,18 @@ object WalletDiscoveryRepository {
         googleWalletInstalled: Boolean
     ): String? {
         val googleWalletPkg = PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE
+        val checker = isDefaultPaymentServiceChecker
+        // Resolve the NFC adapter / CardEmulation once per scan instead of once per service.
+        val isDefaultService: (ComponentName) -> Boolean = if (checker === platformDefaultServiceChecker) {
+            paymentDefaultChecker(context)
+        } else {
+            { component -> checker(context, component) }
+        }
 
         // 1. Primary path: query Android's CardEmulation API for each discovered HCE/Off-Host service
         for ((pkg, components) in serviceComponentsByPkg) {
             for (component in components) {
-                if (isDefaultPaymentServiceChecker(context, component)) {
+                if (isDefaultService(component)) {
                     return if (pkg == GMS_PACKAGE && googleWalletInstalled) {
                         googleWalletPkg
                     } else {
@@ -185,7 +233,7 @@ object WalletDiscoveryRepository {
         // 2. Explicit check for Google Play Services TapAndPay HCE service backing Google Wallet
         if (googleWalletInstalled) {
             val gmsTapAndPay = ComponentName(GMS_PACKAGE, GMS_TAP_AND_PAY_HCE_SERVICE)
-            if (isDefaultPaymentServiceChecker(context, gmsTapAndPay)) {
+            if (isDefaultService(gmsTapAndPay)) {
                 return googleWalletPkg
             }
         }
@@ -208,6 +256,18 @@ object WalletDiscoveryRepository {
         }
 
         return null
+    }
+
+    /** One NFC adapter / CardEmulation lookup, reused for every component of a scan. */
+    private fun paymentDefaultChecker(context: Context): (ComponentName) -> Boolean {
+        val cardEmulation = runCatching {
+            NfcAdapter.getDefaultAdapter(context)?.let { CardEmulation.getInstance(it) }
+        }.getOrNull() ?: return { false }
+        return { component ->
+            runCatching {
+                cardEmulation.isDefaultServiceForCategory(component, CardEmulation.CATEGORY_PAYMENT)
+            }.getOrDefault(false)
+        }
     }
 
     private fun defaultIsDefaultPaymentService(
@@ -262,10 +322,6 @@ object WalletDiscoveryRepository {
         }
     }
 
-    private fun getStringSet(context: Context, key: String): Set<String> {
-        return context
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getStringSet(key, emptySet())
-            .orEmpty()
-    }
+    private fun getStringSet(context: Context, key: Preferences.Key<Set<String>>): Set<String> =
+        AppPreferences.read(context)[key].orEmpty()
 }

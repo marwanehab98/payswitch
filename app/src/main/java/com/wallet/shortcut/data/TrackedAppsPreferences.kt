@@ -5,30 +5,38 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.wallet.shortcut.AppPreferences
+import com.wallet.shortcut.DiscoveredWalletApp
 import com.wallet.shortcut.PaySwitchNotificationListener
 import com.wallet.shortcut.WalletDiscoveryRepository
+import java.util.Locale
 
 object TrackedAppsPreferences {
-    private const val PREFS_NAME = "wallet_shortcut_prefs"
-    private const val KEY_TRACKED_PACKAGES = "tracked_notification_packages"
-    private const val KEY_TRACKED_INITIALIZED = "tracked_notification_initialized"
-    private const val KEY_AI_PARSER_ENABLED = "ai_parser_enabled"
+    private val KEY_TRACKED_PACKAGES = stringSetPreferencesKey("tracked_notification_packages")
+    private val KEY_TRACKED_INITIALIZED = booleanPreferencesKey("tracked_notification_initialized")
+    private val KEY_AI_PARSER_ENABLED = booleanPreferencesKey("ai_parser_enabled")
 
+    /** On first use, every detected wallet app is tracked. Blocking; may scan installed apps once. */
+    @Synchronized
     fun getTrackedPackages(context: Context): Set<String> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_TRACKED_INITIALIZED, false)) {
+        val prefs = AppPreferences.read(context)
+        if (prefs[KEY_TRACKED_INITIALIZED] != true) {
             val initialWallets = WalletDiscoveryRepository.discoverWalletApps(context)
                 .map { it.packageName }
                 .toSet()
-            prefs.edit()
-                .putStringSet(KEY_TRACKED_PACKAGES, initialWallets)
-                .putBoolean(KEY_TRACKED_INITIALIZED, true)
-                .apply()
+            AppPreferences.edit(context) {
+                it[KEY_TRACKED_PACKAGES] = initialWallets
+                it[KEY_TRACKED_INITIALIZED] = true
+            }
             return initialWallets
         }
-        return prefs.getStringSet(KEY_TRACKED_PACKAGES, emptySet()).orEmpty()
+        return prefs[KEY_TRACKED_PACKAGES].orEmpty()
     }
 
+    /** Blocking write; call off the main thread. */
+    @Synchronized
     fun setPackageTracked(context: Context, packageName: String, tracked: Boolean) {
         val current = getTrackedPackages(context).toMutableSet()
         if (tracked) {
@@ -36,23 +44,18 @@ object TrackedAppsPreferences {
         } else {
             current.remove(packageName)
         }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(KEY_TRACKED_PACKAGES, current)
-            .putBoolean(KEY_TRACKED_INITIALIZED, true)
-            .apply()
+        AppPreferences.edit(context) {
+            it[KEY_TRACKED_PACKAGES] = current
+            it[KEY_TRACKED_INITIALIZED] = true
+        }
     }
 
-    fun isAiParserEnabled(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_AI_PARSER_ENABLED, true)
-    }
+    fun isAiParserEnabled(context: Context): Boolean =
+        AppPreferences.read(context)[KEY_AI_PARSER_ENABLED] ?: true
 
+    /** Blocking write; call off the main thread. */
     fun setAiParserEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_AI_PARSER_ENABLED, enabled)
-            .apply()
+        AppPreferences.edit(context) { it[KEY_AI_PARSER_ENABLED] = enabled }
     }
 
     fun isNotificationAccessEnabled(context: Context): Boolean {
@@ -69,20 +72,23 @@ object TrackedAppsPreferences {
         }
     }
 
-    fun openNotificationAccessSettings(context: Context) {
+    /** Returns false when no Settings screen could be opened, so the caller can tell the user. */
+    fun openNotificationAccessSettings(context: Context): Boolean {
         val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
-    fun loadTrackableApps(context: Context): List<TrackableAppOption> {
+    fun loadTrackableApps(context: Context): List<TrackableAppOption> =
+        loadTrackableApps(context, WalletDiscoveryRepository.discoverWalletApps(context))
+
+    /** Reuses an already-discovered wallet list instead of scanning NFC services again. */
+    fun loadTrackableApps(context: Context, walletApps: List<DiscoveredWalletApp>): List<TrackableAppOption> {
         val pm = context.packageManager
         val selfPkg = context.packageName
         val tracked = getTrackedPackages(context)
-        val detectedWallets = WalletDiscoveryRepository.discoverWalletApps(context)
-            .map { it.packageName }
-            .toSet()
+        val detectedWallets = walletApps.map { it.packageName }.toSet()
 
         val launchIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -108,7 +114,7 @@ object TrackedAppsPreferences {
         }
 
         // Ensure detected wallet apps are included even if not in launcher query
-        for (wallet in WalletDiscoveryRepository.discoverWalletApps(context)) {
+        for (wallet in walletApps) {
             if (wallet.packageName !in byPkg) {
                 byPkg[wallet.packageName] = TrackableAppOption(
                     packageName = wallet.packageName,
@@ -122,7 +128,7 @@ object TrackedAppsPreferences {
         return byPkg.values.sortedWith(
             compareByDescending<TrackableAppOption> { it.isDetectedWallet }
                 .thenByDescending { it.isTracked }
-                .thenBy { it.label.lowercase() }
+                .thenBy { it.label.lowercase(Locale.ROOT) }
         )
     }
 }
