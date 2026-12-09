@@ -22,9 +22,12 @@ internal inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
 /**
  * Runs [block] and ignores any failure. For best-effort work such as cleanup, wake-up hints and
  * per-notification guards, where a failure changes nothing for the user.
+ *
+ * Deliberately not `inline`: [block] cannot suspend, so coroutine cancellation can never be thrown
+ * inside it and swallowed here. Callers in loops check cancellation themselves.
  */
 @Suppress("TooGenericExceptionCaught")
-internal inline fun ignoringFailures(block: () -> Unit) {
+internal fun ignoringFailures(block: () -> Unit) {
     try {
         block()
     } catch (_: Throwable) {

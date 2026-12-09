@@ -60,8 +60,7 @@ enum class RawNotificationStatus(@param:StringRes val labelRes: Int) {
     PENDING(R.string.raw_status_pending),
     PARSED_AI(R.string.source_ai),
     PARSED_LOCAL(R.string.source_local),
-    IGNORED(R.string.raw_status_ignored),
-    FAILED(R.string.raw_status_failed);
+    IGNORED(R.string.raw_status_ignored);
 
     companion object {
         fun fromRaw(raw: String?): RawNotificationStatus = entries.firstOrNull { it.name == raw } ?: PENDING

@@ -127,7 +127,6 @@
     <string name="source_local">محلي</string>
     <string name="source_manual">يدوي</string>
     <string name="raw_status_pending">قيد الانتظار</string>
-    <string name="raw_status_failed">فشل</string>
     <string name="raw_status_ignored">تم التجاهل</string>
     <string name="ai_status_checking">جارٍ التحقق من Gemini Nano…</string>
     <string name="ai_status_ready">Gemini Nano جاهز على الجهاز</string>

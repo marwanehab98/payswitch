@@ -104,22 +104,4 @@ object PaymentSettingsRouter {
         activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
         activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
     }
-
-    fun getGoogleWalletLaunchIntent(context: Context): Intent? = context.packageManager
-        .getLaunchIntentForPackage(GOOGLE_WALLET_PACKAGE)
-        ?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-    fun isGoogleWalletInstalled(context: Context): Boolean = getGoogleWalletLaunchIntent(context) != null
-
-    fun launchGoogleWallet(context: Context): Boolean {
-        val intent = getGoogleWalletLaunchIntent(context) ?: return false
-        return try {
-            context.startActivity(intent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        }
-    }
 }

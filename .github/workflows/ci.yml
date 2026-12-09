@@ -26,6 +26,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # compileSdk is 37.1, which the runner image may not include yet; `yes` accepts the licence.
+      - name: Install Android SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" > /dev/null
+
       # Unit + Robolectric tests, Android Lint, Detekt (type-resolved), ktlint and an R8 release build.
       # keystore.properties is not available here, so the release APK is debug-signed (build check only).
       - name: Verify

@@ -6,8 +6,6 @@ import android.content.IntentFilter
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -54,27 +52,6 @@ class PaymentSettingsRouterTest {
 
         val intent = PaymentSettingsRouter.buildBestIntent(context, SwitchTarget.NFC_PAYMENTS)
         assertEquals(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, intent.action)
-    }
-
-    @Test
-    fun googleWalletDetectionReflectsPackagePresence() {
-        assertFalse(PaymentSettingsRouter.isGoogleWalletInstalled(context))
-
-        val shadowPm = shadowOf(context.packageManager)
-        val component = android.content.ComponentName(
-            PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE,
-            "${PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE}.MainActivity"
-        )
-        shadowPm.addActivityIfNotPresent(component)
-        shadowPm.addIntentFilterForActivity(
-            component,
-            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-        )
-
-        assertTrue(PaymentSettingsRouter.isGoogleWalletInstalled(context))
-        val resolved = PaymentSettingsRouter.getGoogleWalletLaunchIntent(context)
-        assertNotNull(resolved)
-        assertTrue(resolved!!.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
     }
 
     private fun registerSettingsHandler(action: String) {

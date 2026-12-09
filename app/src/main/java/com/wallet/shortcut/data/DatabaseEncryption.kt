@@ -2,6 +2,7 @@ package com.wallet.shortcut.data
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.annotation.VisibleForTesting
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -10,6 +11,7 @@ import com.wallet.shortcut.ignoringFailures
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -69,28 +71,58 @@ internal object DatabaseEncryption {
 
     private fun obtainPassphrase(context: Context, dbFile: File): String {
         val wrappedFile = File(context.noBackupFilesDir, WRAPPED_PASSPHRASE_FILE)
-        unwrapExistingPassphrase(wrappedFile)?.let { return it }
+        val stored = readStoredPassphrase(wrappedFile)
+        if (stored is StoredPassphrase.Available) return stored.passphrase
 
-        // No usable passphrase. An encrypted file without its key can never be opened again.
+        // No passphrase, or one that can never be decrypted again: an encrypted file without its key
+        // is unreadable, so start over. Transient Keystore or I/O errors never reach this point.
         if (dbFile.exists() && !isPlaintextDatabase(dbFile)) {
             deleteDatabaseFiles(dbFile)
         }
-        val passphrase = randomPassphrase()
-        writeWrappedPassphrase(wrappedFile, passphrase)
-        return passphrase
+        return randomPassphrase().also { writeWrappedPassphrase(wrappedFile, it) }
     }
 
-    private fun unwrapExistingPassphrase(wrappedFile: File): String? {
-        if (!wrappedFile.exists()) return null
+    @VisibleForTesting
+    internal sealed interface StoredPassphrase {
+        data class Available(val passphrase: String) : StoredPassphrase
+
+        /** Never created: a fresh install, or a database that is not encrypted yet. */
+        data object Missing : StoredPassphrase
+
+        /** The wrapping key is gone or invalidated, or the stored file fails authentication. */
+        data object Unrecoverable : StoredPassphrase
+    }
+
+    /**
+     * Reads the wrapped passphrase. Only definite, permanent failures count as [StoredPassphrase.Unrecoverable];
+     * anything else (a Keystore or binder hiccup, an I/O error) is thrown, so the caller retries later
+     * instead of deleting the user's data.
+     */
+    @VisibleForTesting
+    internal fun readStoredPassphrase(wrappedFile: File): StoredPassphrase {
+        if (!wrappedFile.exists()) return StoredPassphrase.Missing
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        val key = keyStore.getKey(WRAPPING_KEY_ALIAS, null) as? SecretKey ?: return null
-        return runCatching {
-            val bytes = wrappedFile.readBytes()
-            val ivLength = bytes[0].toInt()
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, bytes, 1, ivLength))
-            String(cipher.doFinal(bytes, 1 + ivLength, bytes.size - 1 - ivLength), Charsets.US_ASCII)
-        }.getOrNull()
+        val key = keyStore.getKey(WRAPPING_KEY_ALIAS, null) as? SecretKey
+        val bytes = wrappedFile.readBytes()
+        val ivLength = bytes.firstOrNull()?.toInt() ?: 0
+        val wellFormed = ivLength > 0 && bytes.size > 1 + ivLength
+        return if (key == null || !wellFormed) {
+            StoredPassphrase.Unrecoverable
+        } else {
+            decryptPassphrase(key, bytes, ivLength)
+        }
+    }
+
+    private fun decryptPassphrase(key: SecretKey, bytes: ByteArray, ivLength: Int): StoredPassphrase = try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, bytes, 1, ivLength))
+        val plain = cipher.doFinal(bytes, 1 + ivLength, bytes.size - 1 - ivLength)
+        StoredPassphrase.Available(String(plain, Charsets.US_ASCII))
+    } catch (_: KeyPermanentlyInvalidatedException) {
+        StoredPassphrase.Unrecoverable
+    } catch (_: AEADBadTagException) {
+        // Wrong key or a tampered file: authentication can never succeed.
+        StoredPassphrase.Unrecoverable
     }
 
     private fun writeWrappedPassphrase(wrappedFile: File, passphrase: String) {

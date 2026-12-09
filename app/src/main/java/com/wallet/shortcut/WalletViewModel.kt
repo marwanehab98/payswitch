@@ -29,6 +29,7 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,8 +67,6 @@ class WalletViewModel(
 
     private val _uiState = MutableStateFlow(
         WalletUiState(
-            selectedTarget = PaymentSettingsRouter.getSelectedTarget(app),
-            aiParserEnabled = TrackedAppsPreferences.isAiParserEnabled(app),
             // Restored after process death; defaults to the current month.
             selectedMonth = savedStateHandle.get<String>(KEY_SELECTED_MONTH)
                 ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
@@ -80,6 +79,19 @@ class WalletViewModel(
     val events: Flow<WalletEvent> = _events.receiveAsFlow()
 
     private val aiWorkMutex = Mutex()
+
+    /**
+     * Stored settings, read off the main thread (the first read of a process loads DataStore from
+     * disk). Cancelled if the user changes one of them first, so it never overwrites their choice.
+     */
+    private val settingsLoad: Job = viewModelScope.launch {
+        val settings = runCatchingCancellable {
+            withContext(ioDispatcher) {
+                PaymentSettingsRouter.getSelectedTarget(app) to TrackedAppsPreferences.isAiParserEnabled(app)
+            }
+        }.getOrNull() ?: return@launch
+        _uiState.update { it.copy(selectedTarget = settings.first, aiParserEnabled = settings.second) }
+    }
 
     init {
         viewModelScope.launch(ioDispatcher) { syncEngine.warmUp() }
@@ -114,6 +126,7 @@ class WalletViewModel(
     }
 
     fun selectTarget(target: SwitchTarget) {
+        settingsLoad.cancel()
         _uiState.update { it.copy(selectedTarget = target) }
         launchSafely { withContext(ioDispatcher) { PaymentSettingsRouter.setSelectedTarget(app, target) } }
     }
@@ -145,6 +158,7 @@ class WalletViewModel(
     }
 
     fun toggleAiParser(enabled: Boolean) {
+        settingsLoad.cancel()
         _uiState.update { it.copy(aiParserEnabled = enabled) }
         launchSafely {
             val status = withContext(ioDispatcher) {

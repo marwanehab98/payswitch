@@ -75,6 +75,33 @@ class DatabaseEncryptionTest {
     }
 
     @Test
+    fun onlyPermanentKeyFailuresCountAsUnrecoverable() {
+        DatabaseEncryption.openHelperFactory(context, name) // creates the wrapped passphrase if needed
+        val stored = File(context.noBackupFilesDir, "db_passphrase.bin")
+        val tampered = File(context.cacheDir, "tampered_passphrase.bin")
+        val truncated = File(context.cacheDir, "truncated_passphrase.bin")
+        try {
+            assertTrue(DatabaseEncryption.readStoredPassphrase(stored) is DatabaseEncryption.StoredPassphrase.Available)
+            assertEquals(
+                DatabaseEncryption.StoredPassphrase.Missing,
+                DatabaseEncryption.readStoredPassphrase(File(context.cacheDir, "absent_passphrase.bin"))
+            )
+
+            // A flipped ciphertext bit fails GCM authentication: the key can never decrypt it.
+            val bytes = stored.readBytes()
+            bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+            tampered.writeBytes(bytes)
+            assertEquals(DatabaseEncryption.StoredPassphrase.Unrecoverable, DatabaseEncryption.readStoredPassphrase(tampered))
+
+            truncated.writeBytes(byteArrayOf(12, 1, 2))
+            assertEquals(DatabaseEncryption.StoredPassphrase.Unrecoverable, DatabaseEncryption.readStoredPassphrase(truncated))
+        } finally {
+            tampered.delete()
+            truncated.delete()
+        }
+    }
+
+    @Test
     fun newDatabaseIsEncryptedFromTheStartAndReopens() {
         val first = PaySwitchDatabase(context, name, DatabaseEncryption.openHelperFactory(context, name))
         first.upsertTransaction(record("a"))

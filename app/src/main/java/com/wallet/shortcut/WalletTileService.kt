@@ -23,13 +23,11 @@ class WalletTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        render(lastDefaultWalletLabel)
+        render(lastSubtitle)
         scope.launch {
-            val label = withContext(backgroundDispatcher) {
-                WalletDiscoveryRepository.resolveDefaultWalletApp(this@WalletTileService)?.label
-            }
-            lastDefaultWalletLabel = label
-            render(label)
+            val subtitle = withContext(backgroundDispatcher) { resolveSubtitle() }
+            lastSubtitle = subtitle
+            render(subtitle)
         }
     }
 
@@ -67,19 +65,23 @@ class WalletTileService : TileService() {
         )
     }
 
-    private fun render(defaultWalletLabel: String?) {
+    /** Blocking: the default wallet's name, else the selected destination. Call from a background thread. */
+    private fun resolveSubtitle(): String = WalletDiscoveryRepository.resolveDefaultWalletApp(this)?.label
+        ?: getString(PaymentSettingsRouter.getSelectedTarget(this).subtitleResId)
+
+    /** Main thread only; does no I/O. A null [subtitle] keeps whatever the tile already shows. */
+    private fun render(subtitle: String?) {
         val tile = qsTile ?: return
-        val target = PaymentSettingsRouter.getSelectedTarget(this)
         tile.state = Tile.STATE_INACTIVE
         tile.label = getString(R.string.app_name)
-        tile.subtitle = defaultWalletLabel ?: getString(target.subtitleResId)
+        subtitle?.let { tile.subtitle = it }
         tile.updateTile()
     }
 
     internal companion object {
-        /** Last resolved default wallet label, so the tile never flashes a stale generic subtitle. */
+        /** Last resolved subtitle, shown immediately while a fresh one is resolved in the background. */
         @Volatile
-        private var lastDefaultWalletLabel: String? = null
+        private var lastSubtitle: String? = null
 
         @VisibleForTesting
         @Volatile
@@ -87,7 +89,7 @@ class WalletTileService : TileService() {
 
         @VisibleForTesting
         internal fun resetForTests() {
-            lastDefaultWalletLabel = null
+            lastSubtitle = null
             backgroundDispatcher = AppDispatchers.io
         }
     }

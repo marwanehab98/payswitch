@@ -126,7 +126,6 @@
     <string name="source_local">Local</string>
     <string name="source_manual">Manual</string>
     <string name="raw_status_pending">Pending</string>
-    <string name="raw_status_failed">Failed</string>
     <string name="raw_status_ignored">Ignored</string>
     <string name="ai_status_checking">Checking Gemini Nano…</string>
     <string name="ai_status_ready">Gemini Nano ready on device</string>
