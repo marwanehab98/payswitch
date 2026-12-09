@@ -27,7 +27,7 @@ android {
         applicationId = "com.wallet.shortcut"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 34
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 15
         versionName = "2.0.2"
     }

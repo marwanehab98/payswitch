@@ -15,7 +15,7 @@ A lightweight, 100% offline Material 3 Expressive Android app for managing conta
 
 ## Building
 
-Requires JDK 17 and Android SDK Platform 37.1 (`minSdk = 34`, `targetSdk = 36`, `compileSdk = 37.1`):
+Requires JDK 17 and Android SDK Platform 37.1 (`minSdk = 34`, `targetSdk = 37`, `compileSdk = 37.1`):
 
 ```bash
 ./gradlew testDebugUnitTest lintDebug detektMain ktlintCheck assembleRelease
