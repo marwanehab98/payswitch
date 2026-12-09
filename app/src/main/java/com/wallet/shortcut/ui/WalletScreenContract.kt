@@ -57,20 +57,13 @@ interface WalletScreenActions {
     fun reparseAllLocal() {}
     fun exportCsv() {}
     fun selectMonth(month: YearMonth) {}
-    fun addManualTransaction(
-        merchant: String,
-        amountMinor: Long,
-        currency: String,
-        category: SpendingCategory,
-        note: String?
-    ) {}
+    fun addManualTransaction(merchant: String, amountMinor: Long, currency: String, category: SpendingCategory, note: String?) {}
     fun updateTransaction(record: TransactionRecord) {}
     fun deleteTransaction(id: Long) {}
     fun reparseTransaction(record: TransactionRecord) {}
-    suspend fun testParse(appLabel: String, title: String, body: String): TestParseResult =
-        TestParseResult(
-            candidate = ParsedTransactionCandidate(isTransaction = false),
-            source = ParseSource.HEURISTIC,
-            diagnostic = "Not connected"
-        )
+    suspend fun testParse(appLabel: String, title: String, body: String): TestParseResult = TestParseResult(
+        candidate = ParsedTransactionCandidate(isTransaction = false),
+        source = ParseSource.HEURISTIC,
+        diagnostic = "Not connected"
+    )
 }

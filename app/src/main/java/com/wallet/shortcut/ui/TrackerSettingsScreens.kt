@@ -304,13 +304,7 @@ internal fun RawNotificationsSubScreen(
 }
 
 @Composable
-private fun SubScreenTopBar(
-    title: String,
-    subtitle: String,
-    cardBackground: Color,
-    backTag: String,
-    onBack: () -> Unit
-) {
+private fun SubScreenTopBar(title: String, subtitle: String, cardBackground: Color, backTag: String, onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -355,12 +349,7 @@ private fun SubScreenTopBar(
 }
 
 @Composable
-private fun TrackedAppToggleRow(
-    app: TrackableAppOption,
-    shape: Shape,
-    cardBackground: Color,
-    onToggle: (Boolean) -> Unit
-) {
+private fun TrackedAppToggleRow(app: TrackableAppOption, shape: Shape, cardBackground: Color, onToggle: (Boolean) -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -413,11 +402,7 @@ private fun TrackedAppToggleRow(
 }
 
 @Composable
-private fun RawNotificationRow(
-    item: RawNotificationRecord,
-    shape: Shape,
-    cardBackground: Color
-) {
+private fun RawNotificationRow(item: RawNotificationRecord, shape: Shape, cardBackground: Color) {
     val locale = LocalConfiguration.current.locales[0]
     val timeLabel = remember(item.postedAtMs, locale) {
         UiDateFormats.formatter("MMM d · HH:mm", locale)
@@ -488,10 +473,7 @@ private fun RawNotificationRow(
 }
 
 @Composable
-private fun TestParserDialog(
-    onDismiss: () -> Unit,
-    onRunTest: suspend (appLabel: String, title: String, body: String) -> TestParseResult
-) {
+private fun TestParserDialog(onDismiss: () -> Unit, onRunTest: suspend (appLabel: String, title: String, body: String) -> TestParseResult) {
     val scope = rememberCoroutineScope()
     var sampleTitle by remember { mutableStateOf("Purchase approved") }
     var sampleBody by remember {

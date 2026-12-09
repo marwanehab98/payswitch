@@ -106,11 +106,7 @@ internal enum class SubScreen {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PreferencesScreen(
-    state: WalletUiState,
-    actions: WalletScreenActions,
-    modifier: Modifier = Modifier
-) {
+fun PreferencesScreen(state: WalletUiState, actions: WalletScreenActions, modifier: Modifier = Modifier) {
     var activeTab by rememberSaveable { mutableStateOf(WalletTab.WALLET) }
     var activeSubScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     val darkTheme = isSystemInDarkTheme()
@@ -453,11 +449,7 @@ private fun MainTabbedScreen(
 }
 
 @Composable
-private fun TabScrollColumn(
-    scrollState: ScrollState,
-    contentPadding: PaddingValues,
-    content: @Composable ColumnScope.() -> Unit
-) {
+private fun TabScrollColumn(scrollState: ScrollState, contentPadding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()

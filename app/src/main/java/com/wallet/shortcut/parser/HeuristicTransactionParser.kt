@@ -8,8 +8,33 @@ import kotlin.math.abs
 
 object HeuristicTransactionParser {
 
+    private const val DEFAULT_CURRENCY = "EGP"
+    private const val ISO_CODE_LENGTH = 3
+    private const val MAX_MERCHANT_CHARS = 60
+
+    /** Exact symbols and abbreviations; ISO codes themselves are accepted as-is. */
+    private val CURRENCY_SYMBOLS = mapOf(
+        "LE" to "EGP",
+        "L.E" to "EGP",
+        "L.E." to "EGP",
+        "$" to "USD",
+        "€" to "EUR",
+        "£" to "GBP"
+    )
+
+    /** Arabic names and shorthands, matched with dots removed, in priority order. */
+    private val ARABIC_CURRENCY_MARKERS = listOf(
+        "جم" to "EGP",
+        "جنيه" to "EGP",
+        "رس" to "SAR",
+        "دإ" to "AED",
+        "دك" to "KWD"
+    )
+
     private val OTP_ONLY_REGEX = Regex(
-        """(?i)\b(otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|security\s+code|auth(?:entication)?\s+code)\b|كود\s+التحقق|رمز\s+التحقق|كلمة\s+المرور\s+لمرة\s+واحدة|الرقم\s+السري\s+المتغير"""
+        """(?i)\b(otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|""" +
+            """security\s+code|auth(?:entication)?\s+code)\b|كود\s+التحقق|رمز\s+التحقق|""" +
+            """كلمة\s+المرور\s+لمرة\s+واحدة|الرقم\s+السري\s+المتغير"""
     )
 
     /**
@@ -18,7 +43,11 @@ object HeuristicTransactionParser {
      * quote a purchase amount, without rejecting purchase alerts that merely say "never share your OTP".
      */
     private val OTP_CODE_REGEX = Regex(
-        """(?i)(?:\b(?:otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|security\s+code|auth(?:entication)?\s+code|passcode)\b.{0,60}?(?:\bis\b|:|=)\s*\d{4,8}(?![\d.,])|(?<![\d.,])\d{4,8}\s+is\s+(?:your\s+)?(?:otp|one[- ]time|verification|security|auth)|(?:كود|رمز)\s+(?:التحقق|التفعيل|المرور).{0,40}?(?:هو|:)\s*\d{4,8}(?![\d.,]))"""
+        """(?i)(?:\b(?:otp|one[- ]time\s+(?:passcode|password|code)|verification\s+code|""" +
+            """security\s+code|auth(?:entication)?\s+code|passcode)\b.{0,60}?(?:\bis\b|""" +
+            """:|=)\s*\d{4,8}(?![\d.,])|(?<![\d.,])\d{4,8}\s+is\s+(?:your\s+)?(?:otp|""" +
+            """one[- ]time|verification|security|auth)|(?:كود|رمز)\s+(?:التحقق|التفعيل|""" +
+            """المرور).{0,40}?(?:هو|:)\s*\d{4,8}(?![\d.,]))"""
     )
 
     /** A balance keyword immediately before an amount ("Avail. bal: EGP 900", "الرصيد المتاح 900"). */
@@ -34,21 +63,30 @@ object HeuristicTransactionParser {
     private val WHOLE_WORD_KEYWORDS = setOf("mobil", "we", "lab", "2b", "bim", "tbs", "kfc", "vox", "e&", "h&m")
 
     private val NON_PURCHASE_REGEX = Regex(
-        """(?i)\b(declined|failed|unsuccessful|rejected|insufficient\s+(?:funds|balance)|invalid\s+pin|wrong\s+pin|promo(?:tion)?|special\s+offer|discount\s+code|win\s+up\s+to|cashback\s+offer|logged\s+in|new\s+login|password\s+changed)\b|مرفوض|فشلت|رصيد\s+غير\s+كاف|عرض\s+خاص|خصم\s+يصل|تم\s+تسجيل\s+الدخول"""
+        """(?i)\b(declined|failed|unsuccessful|rejected|insufficient\s+(?:funds|balance)|""" +
+            """invalid\s+pin|wrong\s+pin|promo(?:tion)?|special\s+offer|discount\s+code|""" +
+            """win\s+up\s+to|cashback\s+offer|logged\s+in|new\s+login|password\s+changed)\b|""" +
+            """مرفوض|فشلت|رصيد\s+غير\s+كاف|عرض\s+خاص|خصم\s+يصل|تم\s+تسجيل\s+الدخول"""
     )
 
     private val PURCHASE_CUE_REGEX = Regex(
-        """(?i)\b(spent|paid|purchase|purchased|charged|debited|payment|transaction|approved|pos|tap\s*(?:&|to)?\s*pay|contactless|withdrawn|transfer\s+to)\b|تم\s+خصم|عملية\s+شراء|تم\s+الدفع|تم\s+سحب|مدفوعات|مشتريات|بمبلغ|بقيمة"""
+        """(?i)\b(spent|paid|purchase|purchased|charged|debited|payment|transaction|""" +
+            """approved|pos|tap\s*(?:&|to)?\s*pay|contactless|withdrawn|transfer\s+to)\b|""" +
+            """تم\s+خصم|عملية\s+شراء|تم\s+الدفع|تم\s+سحب|مدفوعات|مشتريات|بمبلغ|بقيمة"""
     )
 
     // Matches currency before amount: "EGP 145.50", "LE 250", "$12.99", "ج.م 150"
     private val CURRENCY_BEFORE_AMOUNT = Regex(
-        """(?i)(?:^|[\s:(])(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)"""
+        """(?i)(?:^|[\s:(])(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|""" +
+            """\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|""" +
+            """[0-9]+(?:\.[0-9]{1,3})?)"""
     )
 
     // Matches amount before currency: "145.50 EGP", "250 LE", "145.50 ج.م", "200 جنيه مصري"
     private val AMOUNT_BEFORE_CURRENCY = Regex(
-        """(?i)([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)\s*(EGP|L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|جنيه(?:ا|اً)?(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)(?:$|[\s.,،؛)!])"""
+        """(?i)([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)\s*(EGP|""" +
+            """L\.?E\.?|USD|EUR|GBP|SAR|AED|KWD|BHD|OMR|JOD|QAR|\$|€|£|د\.?\s*ك\.?|ج\.?\s*م\.?|""" +
+            """جنيه(?:ا|اً)?(?:\s+مصري)?|ر\.?\s*س\.?|د\.?\s*إ\.?)(?:$|[\s.,،؛)!])"""
     )
 
     private val ANY_NUMBER_REGEX = Regex(
@@ -61,10 +99,14 @@ object HeuristicTransactionParser {
 
     private val MERCHANT_PATTERNS = listOf(
         Regex(
-            """(?i)\b(?:payment\s+made\s+to|paid\s+to|transfer(?:red)?\s+to|sent\s+to|at|from|merchant:?)\s+([^\n\r,.،؛]+?)(?=\s+(?:on\s+\d|using\s+|with\s+card|card\s+|avail|available|bal(?:ance)?|ending\s+in|\*{2,}|ref\b)|[.,،؛\n\r]|$)"""
+            """(?i)\b(?:payment\s+made\s+to|paid\s+to|transfer(?:red)?\s+to|sent\s+to|""" +
+                """at|from|merchant:?)\s+([^\n\r,.،؛]+?)(?=\s+(?:on\s+\d|using\s+|with\s+card|""" +
+                """card\s+|avail|available|bal(?:ance)?|ending\s+in|\*{2,}|ref\b)|[.,،؛\n\r]|""" +
+                """$)"""
         ),
         Regex(
-            """(?:لدى|في|من\s+تاجر|بمتجر|إلى)\s+([^\n\r,.،؛]+?)(?=\s+(?:بتاريخ|ببطاقة|بالبطاقة|الرصيد|المتاح|في\s+\d|\*{2,})|[.,،؛\n\r]|$)"""
+            """(?:لدى|في|من\s+تاجر|بمتجر|إلى)\s+([^\n\r,.،؛]+?)(?=\s+(?:بتاريخ|ببطاقة|""" +
+                """بالبطاقة|الرصيد|المتاح|في\s+\d|\*{2,})|[.,،؛\n\r]|$)"""
         )
     )
 
@@ -88,56 +130,35 @@ object HeuristicTransactionParser {
      */
     fun shouldQueueNotification(title: String, body: String): Boolean {
         val combined = normalizeDigits("$title $body").trim()
-        if (combined.isBlank()) return false
-        if (!combined.any { it.isDigit() }) return false
+        if (combined.none { it.isDigit() }) return false
+        if (!OTP_ONLY_REGEX.containsMatchIn(combined)) return true
 
+        // Mentions an OTP: keep it only if it quotes no code and still looks like a purchase.
         val hasCurrency = CURRENCY_BEFORE_AMOUNT.containsMatchIn(combined) ||
             AMOUNT_BEFORE_CURRENCY.containsMatchIn(combined)
         val hasPurchaseCue = PURCHASE_CUE_REGEX.containsMatchIn(combined)
-
-        if (OTP_ONLY_REGEX.containsMatchIn(combined)) {
-            if (OTP_CODE_REGEX.containsMatchIn(combined)) return false
-            if (!hasCurrency && !hasPurchaseCue) return false
-        }
-        return true
+        return !OTP_CODE_REGEX.containsMatchIn(combined) && (hasCurrency || hasPurchaseCue)
     }
 
     /**
      * Anti-hallucination guardrail: verifies an AI-extracted amount actually appears as a number
      * in the normalized notification text (within 1 minor unit for rounding).
      */
-    fun verifyAmountInText(amountMinor: Long, currency: String, title: String, body: String): Boolean {
-        if (amountMinor <= 0L) return false
-        val normalized = normalizeDigits("$title $body")
-        for (match in ANY_NUMBER_REGEX.findAll(normalized)) {
-            val cleaned = match.groupValues[1].replace(",", "")
-            val parsed = cleaned.toBigDecimalOrNull() ?: continue
-            val candidateMinor = decimalToMinor(parsed, currency) ?: continue
-            if (abs(candidateMinor - amountMinor) <= 1L) {
-                return true
-            }
+    fun verifyAmountInText(amountMinor: Long, currency: String, title: String, body: String): Boolean = amountMinor > 0L &&
+        ANY_NUMBER_REGEX.findAll(normalizeDigits("$title $body")).any { match ->
+            val candidateMinor = match.groupValues[1].replace(",", "").toBigDecimalOrNull()
+                ?.let { decimalToMinor(it, currency) }
+            candidateMinor != null && abs(candidateMinor - amountMinor) <= 1L
         }
-        return false
-    }
 
     fun normalizeCurrency(raw: String?): String {
-        if (raw.isNullOrBlank()) return "EGP"
-        val cleaned = raw.trim().uppercase(Locale.ROOT).replace(" ", "")
+        val cleaned = raw?.trim()?.uppercase(Locale.ROOT)?.replace(" ", "").orEmpty()
         // Arabic shorthands may be written with or without dots/spaces: "ر.س", "ر س", "رس".
         val compactArabic = cleaned.replace(".", "")
-        return when {
-            cleaned == "EGP" || cleaned == "LE" || cleaned == "L.E" || cleaned == "L.E." ||
-                compactArabic.contains("جم") || compactArabic.contains("جنيه") -> "EGP"
-
-            cleaned == "USD" || cleaned == "$" -> "USD"
-            cleaned == "EUR" || cleaned == "€" -> "EUR"
-            cleaned == "GBP" || cleaned == "£" -> "GBP"
-            cleaned == "SAR" || compactArabic.contains("رس") -> "SAR"
-            cleaned == "AED" || compactArabic.contains("دإ") -> "AED"
-            cleaned == "KWD" || compactArabic.contains("دك") -> "KWD"
-            cleaned.length == 3 && cleaned.all { it in 'A'..'Z' } -> cleaned
-            else -> "EGP"
-        }
+        return CURRENCY_SYMBOLS[cleaned]
+            ?: ARABIC_CURRENCY_MARKERS.firstOrNull { (marker, _) -> marker in compactArabic }?.second
+            ?: cleaned.takeIf { it.length == ISO_CODE_LENGTH && it.all { c -> c in 'A'..'Z' } }
+            ?: DEFAULT_CURRENCY
     }
 
     fun parse(appLabel: String, title: String, body: String): ParsedTransactionCandidate {
@@ -261,35 +282,26 @@ object HeuristicTransactionParser {
         return minor to currency
     }
 
-    private fun extractMerchant(title: String, body: String, appLabel: String): String {
-        for (pattern in MERCHANT_PATTERNS) {
-            val bodyMatch = pattern.find(body)?.groupValues?.getOrNull(1)?.let(::cleanMerchantName)
-            if (!bodyMatch.isNullOrBlank()) return bodyMatch
-            val titleMatch = pattern.find(title)?.groupValues?.getOrNull(1)?.let(::cleanMerchantName)
-            if (!titleMatch.isNullOrBlank()) return titleMatch
-        }
+    private fun extractMerchant(title: String, body: String, appLabel: String): String =
+        // Each pattern is tried on the body first, then the title.
+        MERCHANT_PATTERNS.asSequence()
+            .flatMap { pattern -> sequenceOf(body, title).map { pattern.find(it)?.groupValues?.getOrNull(1) } }
+            .map { it?.let(::cleanMerchantName) }
+            .firstOrNull { !it.isNullOrBlank() }
+            // Google Wallet & some bank apps put the merchant directly in the notification title
+            ?: cleanMerchantName(title).takeIf { isPlausibleMerchantTitle(it, appLabel) }.orEmpty()
 
-        // Google Wallet & some bank apps put the merchant directly in the notification title
-        val cleanedTitle = cleanMerchantName(title)
-        if (
-            cleanedTitle.isNotBlank() &&
-            !cleanedTitle.equals(appLabel, ignoreCase = true) &&
-            !cleanedTitle.any { it.isDigit() } &&
-            !GENERIC_TITLES.any { cleanedTitle.equals(it, ignoreCase = true) }
-        ) {
-            return cleanedTitle
-        }
-
-        return ""
+    private fun isPlausibleMerchantTitle(cleanedTitle: String, appLabel: String): Boolean {
+        val isGeneric = cleanedTitle.equals(appLabel, ignoreCase = true) ||
+            GENERIC_TITLES.any { cleanedTitle.equals(it, ignoreCase = true) }
+        return cleanedTitle.isNotBlank() && !isGeneric && cleanedTitle.none { it.isDigit() }
     }
 
-    private fun cleanMerchantName(raw: String): String {
-        return raw
-            .trim()
-            .trim('"', '\'', '-', ':', '.', '،', '؛', '(', ')')
-            .replace(Regex("""\s{2,}"""), " ")
-            .take(60)
-    }
+    private fun cleanMerchantName(raw: String): String = raw
+        .trim()
+        .trim('"', '\'', '-', ':', '.', '،', '؛', '(', ')')
+        .replace(Regex("""\s{2,}"""), " ")
+        .take(MAX_MERCHANT_CHARS)
 
     private fun looksLikeWalletTitle(title: String): Boolean {
         val lower = title.lowercase(Locale.ROOT)
@@ -303,14 +315,12 @@ object HeuristicTransactionParser {
     }
 
     private val wholeWordPatterns = WHOLE_WORD_KEYWORDS.associateWith { keyword ->
-        Regex("(?<![\\p{L}\\p{N}])${Regex.escape(keyword)}(?![\\p{L}\\p{N}])")
+        Regex("""(?<![\p{L}\p{N}])${Regex.escape(keyword)}(?![\p{L}\p{N}])""")
     }
 
-    private fun containsKeyword(text: String, merchantText: String, needles: Array<out String>): Boolean {
-        return needles.any { needle ->
-            val pattern = wholeWordPatterns[needle]
-            pattern?.containsMatchIn(merchantText) ?: text.contains(needle)
-        }
+    private fun containsKeyword(text: String, merchantText: String, needles: Array<out String>): Boolean = needles.any { needle ->
+        val pattern = wholeWordPatterns[needle]
+        pattern?.containsMatchIn(merchantText) ?: text.contains(needle)
     }
 
     private val GENERIC_TITLES = setOf(

@@ -90,10 +90,7 @@ class ActivityScreenTest {
         assertNull(tx.markUserEditedIfChanged(tx).note)
     }
 
-    private fun setContent(
-        onUpdate: (TransactionRecord) -> Unit = {},
-        onDelete: (Long) -> Unit = {}
-    ) {
+    private fun setContent(onUpdate: (TransactionRecord) -> Unit = {}, onDelete: (Long) -> Unit = {}) {
         composeRule.setContent {
             WalletExpressiveTheme {
                 ActivityTabContent(

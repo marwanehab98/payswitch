@@ -178,13 +178,7 @@ class PaySwitchDatabase internal constructor(
      * buckets in [computeDedupKey], this also catches repeats that fall either side of a bucket
      * boundary (e.g. 12:04:50 and 12:05:10). Must run inside the insert transaction.
      */
-    private fun hasNearDuplicate(
-        db: SupportSQLiteDatabase,
-        packageName: String,
-        title: String,
-        body: String,
-        postedAtMs: Long
-    ): Boolean {
+    private fun hasNearDuplicate(db: SupportSQLiteDatabase, packageName: String, title: String, body: String, postedAtMs: Long): Boolean {
         val normalizedTitle = normalizeForDedup(title)
         val normalizedBody = normalizeForDedup(body)
         db.queryTable(
@@ -208,36 +202,26 @@ class PaySwitchDatabase internal constructor(
         return false
     }
 
-    fun getPendingRawNotifications(limit: Int = 50): List<RawNotificationRecord> {
-        return readableDatabase.queryTable(
-            table = TABLE_RAW_NOTIFICATIONS,
-            selection = "$COL_STATUS = ?",
-            selectionArgs = arrayOf(RawNotificationStatus.PENDING.name),
-            orderBy = "$COL_POSTED_AT_MS ASC",
-            limit = limit.toString()
-        ).use { cursor -> cursor.mapRows { toRawNotificationRecord() } }
-    }
+    fun getPendingRawNotifications(limit: Int = 50): List<RawNotificationRecord> = readableDatabase.queryTable(
+        table = TABLE_RAW_NOTIFICATIONS,
+        selection = "$COL_STATUS = ?",
+        selectionArgs = arrayOf(RawNotificationStatus.PENDING.name),
+        orderBy = "$COL_POSTED_AT_MS ASC",
+        limit = limit.toString()
+    ).use { cursor -> cursor.mapRows { toRawNotificationRecord() } }
 
-    fun countPendingRawNotifications(): Int {
-        return readableDatabase.query(
-            "SELECT COUNT(*) FROM $TABLE_RAW_NOTIFICATIONS WHERE $COL_STATUS = ?",
-            arrayOf(RawNotificationStatus.PENDING.name)
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-    }
+    fun countPendingRawNotifications(): Int = readableDatabase.query(
+        "SELECT COUNT(*) FROM $TABLE_RAW_NOTIFICATIONS WHERE $COL_STATUS = ?",
+        arrayOf(RawNotificationStatus.PENDING.name)
+    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
-    fun getRecentRawNotifications(limit: Int = 30): List<RawNotificationRecord> {
-        return readableDatabase.queryTable(
-            table = TABLE_RAW_NOTIFICATIONS,
-            orderBy = "$COL_POSTED_AT_MS DESC",
-            limit = limit.toString()
-        ).use { cursor -> cursor.mapRows { toRawNotificationRecord() } }
-    }
+    fun getRecentRawNotifications(limit: Int = 30): List<RawNotificationRecord> = readableDatabase.queryTable(
+        table = TABLE_RAW_NOTIFICATIONS,
+        orderBy = "$COL_POSTED_AT_MS DESC",
+        limit = limit.toString()
+    ).use { cursor -> cursor.mapRows { toRawNotificationRecord() } }
 
-    fun updateRawNotificationStatus(
-        id: Long,
-        status: RawNotificationStatus,
-        lastError: String? = null
-    ) {
+    fun updateRawNotificationStatus(id: Long, status: RawNotificationStatus, lastError: String? = null) {
         val values = ContentValues().apply {
             put(COL_STATUS, status.name)
             put(COL_LAST_ERROR, lastError)
@@ -282,29 +266,27 @@ class PaySwitchDatabase internal constructor(
         db.beginTransaction()
         try {
             val existing = findTransactionByDedupKey(db, record.dedupKey)
-            val id = if (existing != null) {
-                if (existing.second != ParseSource.MANUAL) {
-                    val values = record.toContentValues().apply {
-                        remove(COL_CREATED_AT_MS)
-                        if (record.note == null) remove(COL_NOTE)
-                    }
-                    db.update(
-                        TABLE_TRANSACTIONS,
-                        SQLiteDatabase.CONFLICT_NONE,
-                        values,
-                        "$COL_ID = ?",
-                        arrayOf(existing.first.toString())
-                    )
-                }
-                existing.first
-            } else {
+            val id = if (existing == null) {
                 db.insert(TABLE_TRANSACTIONS, SQLiteDatabase.CONFLICT_ABORT, record.toContentValues())
+            } else {
+                val (existingId, existingSource) = existing
+                if (existingSource != ParseSource.MANUAL) refreshParsedTransaction(db, existingId, record)
+                existingId
             }
             db.setTransactionSuccessful()
             return id
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** Overwrites a parsed row with a newer parse, keeping its creation time and (if none is given) its note. */
+    private fun refreshParsedTransaction(db: SupportSQLiteDatabase, id: Long, record: TransactionRecord) {
+        val values = record.toContentValues().apply {
+            remove(COL_CREATED_AT_MS)
+            if (record.note == null) remove(COL_NOTE)
+        }
+        db.update(TABLE_TRANSACTIONS, SQLiteDatabase.CONFLICT_NONE, values, "$COL_ID = ?", arrayOf(id.toString()))
     }
 
     fun updateTransaction(record: TransactionRecord): Boolean {
@@ -318,26 +300,18 @@ class PaySwitchDatabase internal constructor(
         return updated > 0
     }
 
-    fun deleteTransaction(id: Long): Boolean {
-        return writableDatabase.delete(
-            TABLE_TRANSACTIONS,
-            "$COL_ID = ?",
-            arrayOf(id.toString())
-        ) > 0
-    }
+    fun deleteTransaction(id: Long): Boolean = writableDatabase.delete(
+        TABLE_TRANSACTIONS,
+        "$COL_ID = ?",
+        arrayOf(id.toString())
+    ) > 0
 
-    fun getAllTransactions(): List<TransactionRecord> {
-        return readableDatabase.queryTable(
-            table = TABLE_TRANSACTIONS,
-            orderBy = "$COL_TX_TIME_MS DESC"
-        ).use { cursor -> cursor.mapRows { toTransactionRecord() } }
-    }
+    fun getAllTransactions(): List<TransactionRecord> = readableDatabase.queryTable(
+        table = TABLE_TRANSACTIONS,
+        orderBy = "$COL_TX_TIME_MS DESC"
+    ).use { cursor -> cursor.mapRows { toTransactionRecord() } }
 
-    fun getTransactionsForMonth(
-        year: Int,
-        monthOneBased: Int,
-        zone: ZoneId = ZoneId.systemDefault()
-    ): List<TransactionRecord> {
+    fun getTransactionsForMonth(year: Int, monthOneBased: Int, zone: ZoneId = ZoneId.systemDefault()): List<TransactionRecord> {
         val month = YearMonth.of(year, monthOneBased)
         return getTransactionsBetween(
             startMs = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli(),
@@ -346,32 +320,28 @@ class PaySwitchDatabase internal constructor(
     }
 
     /** Transactions with `startMs <= time < endMsExclusive`, newest first (served by `idx_tx_time`). */
-    fun getTransactionsBetween(startMs: Long, endMsExclusive: Long): List<TransactionRecord> =
-        readableDatabase.queryTable(
-            table = TABLE_TRANSACTIONS,
-            selection = "$COL_TX_TIME_MS >= ? AND $COL_TX_TIME_MS < ?",
-            selectionArgs = arrayOf(startMs.toString(), endMsExclusive.toString()),
-            orderBy = "$COL_TX_TIME_MS DESC"
-        ).use { cursor -> cursor.mapRows { toTransactionRecord() } }
+    fun getTransactionsBetween(startMs: Long, endMsExclusive: Long): List<TransactionRecord> = readableDatabase.queryTable(
+        table = TABLE_TRANSACTIONS,
+        selection = "$COL_TX_TIME_MS >= ? AND $COL_TX_TIME_MS < ?",
+        selectionArgs = arrayOf(startMs.toString(), endMsExclusive.toString()),
+        orderBy = "$COL_TX_TIME_MS DESC"
+    ).use { cursor -> cursor.mapRows { toTransactionRecord() } }
 
-    fun countTransactions(): Int =
-        readableDatabase.query("SELECT COUNT(*) FROM $TABLE_TRANSACTIONS")
-            .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    fun countTransactions(): Int = readableDatabase.query("SELECT COUNT(*) FROM $TABLE_TRANSACTIONS")
+        .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     /** Number of heuristic rows that still have raw text and can be re-parsed with Gemini Nano. */
-    fun countReparseableHeuristicTransactions(): Int =
-        readableDatabase.query(
-            "SELECT COUNT(*) FROM $TABLE_TRANSACTIONS WHERE $COL_PARSE_SOURCE = ? AND " +
-                "(($COL_RAW_TITLE IS NOT NULL AND $COL_RAW_TITLE != '') OR " +
-                "($COL_RAW_BODY IS NOT NULL AND $COL_RAW_BODY != ''))",
-            arrayOf(ParseSource.HEURISTIC.name)
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    fun countReparseableHeuristicTransactions(): Int = readableDatabase.query(
+        "SELECT COUNT(*) FROM $TABLE_TRANSACTIONS WHERE $COL_PARSE_SOURCE = ? AND " +
+            "(($COL_RAW_TITLE IS NOT NULL AND $COL_RAW_TITLE != '') OR " +
+            "($COL_RAW_BODY IS NOT NULL AND $COL_RAW_BODY != ''))",
+        arrayOf(ParseSource.HEURISTIC.name)
+    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     /** Currency of the most recent transaction, or null when there are none. */
-    fun getMostRecentCurrency(): String? =
-        readableDatabase.query(
-            "SELECT $COL_CURRENCY FROM $TABLE_TRANSACTIONS ORDER BY $COL_TX_TIME_MS DESC LIMIT 1"
-        ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    fun getMostRecentCurrency(): String? = readableDatabase.query(
+        "SELECT $COL_CURRENCY FROM $TABLE_TRANSACTIONS ORDER BY $COL_TX_TIME_MS DESC LIMIT 1"
+    ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
 
     /**
      * Data minimization: drops raw bank-notification text older than [cutoffMs]. Processed queue rows
@@ -397,19 +367,14 @@ class PaySwitchDatabase internal constructor(
         }
     }
 
-    fun getHeuristicTransactions(): List<TransactionRecord> {
-        return readableDatabase.queryTable(
-            table = TABLE_TRANSACTIONS,
-            selection = "$COL_PARSE_SOURCE = ? AND ($COL_RAW_TITLE IS NOT NULL OR $COL_RAW_BODY IS NOT NULL)",
-            selectionArgs = arrayOf(ParseSource.HEURISTIC.name),
-            orderBy = "$COL_TX_TIME_MS DESC"
-        ).use { cursor -> cursor.mapRows { toTransactionRecord() } }
-    }
+    fun getHeuristicTransactions(): List<TransactionRecord> = readableDatabase.queryTable(
+        table = TABLE_TRANSACTIONS,
+        selection = "$COL_PARSE_SOURCE = ? AND ($COL_RAW_TITLE IS NOT NULL OR $COL_RAW_BODY IS NOT NULL)",
+        selectionArgs = arrayOf(ParseSource.HEURISTIC.name),
+        orderBy = "$COL_TX_TIME_MS DESC"
+    ).use { cursor -> cursor.mapRows { toTransactionRecord() } }
 
-    private fun findTransactionByDedupKey(
-        db: SupportSQLiteDatabase,
-        dedupKey: String
-    ): Pair<Long, ParseSource>? {
+    private fun findTransactionByDedupKey(db: SupportSQLiteDatabase, dedupKey: String): Pair<Long, ParseSource>? {
         db.queryTable(
             table = TABLE_TRANSACTIONS,
             columns = arrayOf(COL_ID, COL_PARSE_SOURCE),
@@ -534,21 +499,21 @@ class PaySwitchDatabase internal constructor(
         private const val DEDUP_WINDOW_MS = 5 * 60 * 1000L
         private val WHITESPACE = Regex("\\s+")
         private val CSV_FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@', '\t', '\r')
+        private val CSV_CHARS_NEEDING_QUOTES = charArrayOf(',', '"', '\n', '\r')
+        private const val QUOTE = "\""
 
         @Volatile
         private var instance: PaySwitchDatabase? = null
 
-        fun getInstance(context: Context): PaySwitchDatabase {
-            return instance ?: synchronized(this) {
-                instance ?: run {
-                    val appContext = context.applicationContext
-                    PaySwitchDatabase(
-                        appContext,
-                        DEFAULT_DB_NAME,
-                        DatabaseEncryption.openHelperFactory(appContext, DEFAULT_DB_NAME)
-                    )
-                }.also { instance = it }
-            }
+        fun getInstance(context: Context): PaySwitchDatabase = instance ?: synchronized(this) {
+            instance ?: run {
+                val appContext = context.applicationContext
+                PaySwitchDatabase(
+                    appContext,
+                    DEFAULT_DB_NAME,
+                    DatabaseEncryption.openHelperFactory(appContext, DEFAULT_DB_NAME)
+                )
+            }.also { instance = it }
         }
 
         internal fun resetInstanceForTests() {
@@ -559,20 +524,14 @@ class PaySwitchDatabase internal constructor(
         }
 
         /** Whitespace- and case-insensitive form used by both de-duplication checks. */
-        private fun normalizeForDedup(text: String): String =
-            text.trim().replace(WHITESPACE, " ").lowercase(Locale.ROOT)
+        private fun normalizeForDedup(text: String): String = text.trim().replace(WHITESPACE, " ").lowercase(Locale.ROOT)
 
         /**
          * Stable row key (unique per app, normalized text and fixed 5-minute bucket). Exact replays,
          * such as the reconnect sweep re-posting the same notification, collide here; near-duplicates
          * across bucket boundaries are caught by the sliding-window check in [enqueueRawNotification].
          */
-        fun computeDedupKey(
-            packageName: String,
-            title: String,
-            body: String,
-            postedAtMs: Long
-        ): String {
+        fun computeDedupKey(packageName: String, title: String, body: String, postedAtMs: Long): String {
             val bucket = postedAtMs / DEDUP_WINDOW_MS
             val normalized = listOf(
                 packageName.trim().lowercase(Locale.ROOT),
@@ -584,10 +543,7 @@ class PaySwitchDatabase internal constructor(
             return digest.joinToString("") { "%02x".format(it) }
         }
 
-        fun exportTransactionsToCsv(
-            records: List<TransactionRecord>,
-            zone: ZoneId = ZoneId.systemDefault()
-        ): String {
+        fun exportTransactionsToCsv(records: List<TransactionRecord>, zone: ZoneId = ZoneId.systemDefault()): String {
             val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US).withZone(zone)
             val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(zone)
             val sb = StringBuilder()
@@ -622,8 +578,8 @@ class PaySwitchDatabase internal constructor(
             } else {
                 value
             }
-            return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
-                "\"${safe.replace("\"", "\"\"")}\""
+            return if (safe.any { it in CSV_CHARS_NEEDING_QUOTES }) {
+                QUOTE + safe.replace(QUOTE, QUOTE + QUOTE) + QUOTE
             } else {
                 safe
             }

@@ -35,8 +35,13 @@ object WalletDiscoveryRepository {
         "com.google.android.gms.tapandpay.hce.service.TpHceService"
     private const val SECURE_NFC_PAYMENT_DEFAULT_COMPONENT = "nfc_payment_default_component"
 
+    private val HCE_SERVICE_QUERIES = listOf(
+        HostApduService.SERVICE_INTERFACE to HostApduService.SERVICE_META_DATA,
+        OffHostApduService.SERVICE_INTERFACE to OffHostApduService.SERVICE_META_DATA
+    )
+
     private val platformDefaultServiceChecker: (Context, ComponentName) -> Boolean =
-        ::defaultIsDefaultPaymentService
+        { context, component -> paymentDefaultChecker(context)(component) }
 
     /** Test seam; read from the tile, listener and UI threads. */
     @Volatile
@@ -47,75 +52,53 @@ object WalletDiscoveryRepository {
         isDefaultPaymentServiceChecker = platformDefaultServiceChecker
     }
 
+    /** An HCE or off-host payment service, with the meta-data key that describes its AID groups. */
+    private class HceService(val info: ServiceInfo, val metaKey: String) {
+        val packageName: String get() = info.packageName
+        val component: ComponentName get() = ComponentName(info.packageName, info.name)
+    }
+
     fun discoverWalletApps(context: Context): List<DiscoveredWalletApp> {
         val pm = context.packageManager
-        val selfPackage = context.packageName
         val hidden = getStringSet(context, KEY_HIDDEN_PACKAGES)
         val explicitlyShown = getStringSet(context, KEY_SHOWN_PACKAGES)
         val googleWalletPkg = PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE
+        val services = queryHceServices(pm, context.packageName, withMetaData = true)
 
-        val discovered = LinkedHashMap<String, Boolean>() // packageName -> isPaymentCategory
-        val serviceComponentsByPkg = LinkedHashMap<String, MutableList<ComponentName>>()
-
-        val queries = listOf(
-            HostApduService.SERVICE_INTERFACE to HostApduService.SERVICE_META_DATA,
-            OffHostApduService.SERVICE_INTERFACE to OffHostApduService.SERVICE_META_DATA
-        )
-
-        val flags = PackageManager.ResolveInfoFlags.of(PackageManager.GET_META_DATA.toLong())
-
-        for ((action, metaKey) in queries) {
-            val services = runCatching {
-                pm.queryIntentServices(Intent(action), flags)
-            }.getOrDefault(emptyList())
-
-            for (resolveInfo in services) {
-                val serviceInfo = resolveInfo.serviceInfo ?: continue
-                val pkg = serviceInfo.packageName ?: continue
-                val serviceName = serviceInfo.name ?: continue
-                if (pkg == selfPackage) continue
-
-                serviceComponentsByPkg
-                    .getOrPut(pkg) { mutableListOf() }
-                    .add(ComponentName(pkg, serviceName))
-
-                // Only surface launchable apps in the UI (GMS HCE services still count for default detection)
-                if (pm.getLaunchIntentForPackage(pkg) == null) continue
-
-                val isPayment = parseIsPaymentCategory(pm, serviceInfo, metaKey)
-                val previous = discovered[pkg] ?: false
-                discovered[pkg] = previous || isPayment
+        // packageName -> isPaymentCategory. Only launchable apps are surfaced in the UI, but every
+        // service (including Google Play Services' HCE service) still counts for default detection.
+        val discovered = LinkedHashMap<String, Boolean>()
+        val launchable = HashMap<String, Boolean>()
+        for (service in services) {
+            if (launchable.getOrPut(service.packageName) { isLaunchable(pm, service.packageName) }) {
+                val isPayment = parseIsPaymentCategory(pm, service.info, service.metaKey)
+                discovered[service.packageName] = (discovered[service.packageName] ?: false) || isPayment
             }
         }
 
         // Always include Google Wallet when installed even if its HCE service lives in Google Play Services
-        val googleWalletInstalled = pm.getLaunchIntentForPackage(googleWalletPkg) != null
+        val googleWalletInstalled = isLaunchable(pm, googleWalletPkg)
         if (googleWalletInstalled) {
             discovered[googleWalletPkg] = true
         }
 
-        val defaultPackage = detectDefaultPaymentPackage(
-            context = context,
-            serviceComponentsByPkg = serviceComponentsByPkg,
-            googleWalletInstalled = googleWalletInstalled
-        )
+        val defaultPackage = detectDefaultPaymentPackage(context, componentsByPackage(services), googleWalletInstalled)
 
         return discovered.entries.mapNotNull { (pkg, isPayment) ->
-            val label = resolveAppLabel(pm, pkg) ?: return@mapNotNull null
-            val isGoogle = pkg == googleWalletPkg
-            val visible = when {
-                pkg in hidden -> false
-                pkg in explicitlyShown -> true
-                else -> isPayment
+            resolveAppLabel(pm, pkg)?.let { label ->
+                DiscoveredWalletApp(
+                    packageName = pkg,
+                    label = label,
+                    isPaymentCategory = isPayment,
+                    isGoogleWallet = pkg == googleWalletPkg,
+                    isVisible = when (pkg) {
+                        in hidden -> false
+                        in explicitlyShown -> true
+                        else -> isPayment
+                    },
+                    isDefault = pkg == defaultPackage
+                )
             }
-            DiscoveredWalletApp(
-                packageName = pkg,
-                label = label,
-                isPaymentCategory = isPayment,
-                isGoogleWallet = isGoogle,
-                isVisible = visible,
-                isDefault = pkg == defaultPackage
-            )
         }.sortedWith(
             compareByDescending<DiscoveredWalletApp> { it.isGoogleWallet }
                 .thenByDescending { it.isPaymentCategory }
@@ -129,38 +112,23 @@ object WalletDiscoveryRepository {
      */
     fun resolveDefaultWalletApp(context: Context): DiscoveredWalletApp? {
         val pm = context.packageManager
-        val selfPackage = context.packageName
         val googleWalletPkg = PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE
-        val serviceComponentsByPkg = LinkedHashMap<String, MutableList<ComponentName>>()
-        val flags = PackageManager.ResolveInfoFlags.of(0)
-        for (action in listOf(HostApduService.SERVICE_INTERFACE, OffHostApduService.SERVICE_INTERFACE)) {
-            val services = runCatching { pm.queryIntentServices(Intent(action), flags) }.getOrDefault(emptyList())
-            for (resolveInfo in services) {
-                val serviceInfo = resolveInfo.serviceInfo ?: continue
-                val pkg = serviceInfo.packageName ?: continue
-                val serviceName = serviceInfo.name ?: continue
-                if (pkg == selfPackage) continue
-                serviceComponentsByPkg.getOrPut(pkg) { mutableListOf() }.add(ComponentName(pkg, serviceName))
+        val components = componentsByPackage(queryHceServices(pm, context.packageName, withMetaData = false))
+        return detectDefaultPaymentPackage(context, components, isLaunchable(pm, googleWalletPkg))
+            // Same visibility rule as discovery: only launchable apps are surfaced.
+            ?.takeIf { isLaunchable(pm, it) }
+            ?.let { pkg ->
+                resolveAppLabel(pm, pkg)?.let { label ->
+                    DiscoveredWalletApp(
+                        packageName = pkg,
+                        label = label,
+                        isPaymentCategory = true,
+                        isGoogleWallet = pkg == googleWalletPkg,
+                        isVisible = pkg !in getStringSet(context, KEY_HIDDEN_PACKAGES),
+                        isDefault = true
+                    )
+                }
             }
-        }
-        val googleWalletInstalled = pm.getLaunchIntentForPackage(googleWalletPkg) != null
-        val pkg = detectDefaultPaymentPackage(context, serviceComponentsByPkg, googleWalletInstalled)
-            ?: return null
-        // Same visibility rule as discovery: only launchable apps are surfaced.
-        if (pm.getLaunchIntentForPackage(pkg) == null) return null
-        val label = resolveAppLabel(pm, pkg) ?: return null
-        val visible = when (pkg) {
-            in getStringSet(context, KEY_HIDDEN_PACKAGES) -> false
-            else -> true
-        }
-        return DiscoveredWalletApp(
-            packageName = pkg,
-            label = label,
-            isPaymentCategory = true,
-            isGoogleWallet = pkg == googleWalletPkg,
-            isVisible = visible,
-            isDefault = true
-        )
     }
 
     /** Blocking, atomic read-modify-write; call off the main thread. */
@@ -180,11 +148,9 @@ object WalletDiscoveryRepository {
         }
     }
 
-    fun buildLaunchIntent(context: Context, packageName: String): Intent? {
-        return context.packageManager
-            .getLaunchIntentForPackage(packageName)
-            ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    }
+    fun buildLaunchIntent(context: Context, packageName: String): Intent? = context.packageManager
+        .getLaunchIntentForPackage(packageName)
+        ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
     fun launchWalletApp(context: Context, packageName: String): Boolean {
         val intent = buildLaunchIntent(context, packageName) ?: return false
@@ -197,18 +163,32 @@ object WalletDiscoveryRepository {
         }
     }
 
-    fun loadAppIcon(context: Context, packageName: String): Drawable? {
-        return runCatching {
-            context.packageManager.getApplicationIcon(packageName)
-        }.getOrNull()
+    fun loadAppIcon(context: Context, packageName: String): Drawable? = runCatching {
+        context.packageManager.getApplicationIcon(packageName)
+    }.getOrNull()
+
+    private fun queryHceServices(pm: PackageManager, selfPackage: String, withMetaData: Boolean): List<HceService> {
+        val flags = PackageManager.ResolveInfoFlags.of(if (withMetaData) PackageManager.GET_META_DATA.toLong() else 0L)
+        return HCE_SERVICE_QUERIES.flatMap { (action, metaKey) ->
+            runCatching { pm.queryIntentServices(Intent(action), flags) }
+                .getOrDefault(emptyList())
+                .mapNotNull { it.serviceInfo }
+                .filter { it.packageName != null && it.name != null && it.packageName != selfPackage }
+                .map { HceService(it, metaKey) }
+        }
     }
+
+    /** Service components grouped by package, in discovery order. */
+    private fun componentsByPackage(services: List<HceService>): Map<String, List<ComponentName>> =
+        services.groupBy(keySelector = { it.packageName }, valueTransform = { it.component })
+
+    private fun isLaunchable(pm: PackageManager, packageName: String): Boolean = pm.getLaunchIntentForPackage(packageName) != null
 
     private fun detectDefaultPaymentPackage(
         context: Context,
         serviceComponentsByPkg: Map<String, List<ComponentName>>,
         googleWalletInstalled: Boolean
     ): String? {
-        val googleWalletPkg = PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE
         val checker = isDefaultPaymentServiceChecker
         // Resolve the NFC adapter / CardEmulation once per scan instead of once per service.
         val isDefaultService: (ComponentName) -> Boolean = if (checker === platformDefaultServiceChecker) {
@@ -216,47 +196,29 @@ object WalletDiscoveryRepository {
         } else {
             { component -> checker(context, component) }
         }
+        val gmsTapAndPay = ComponentName(GMS_PACKAGE, GMS_TAP_AND_PAY_HCE_SERVICE)
 
-        // 1. Primary path: query Android's CardEmulation API for each discovered HCE/Off-Host service
-        for ((pkg, components) in serviceComponentsByPkg) {
-            for (component in components) {
-                if (isDefaultService(component)) {
-                    return if (pkg == GMS_PACKAGE && googleWalletInstalled) {
-                        googleWalletPkg
-                    } else {
-                        pkg
-                    }
-                }
-            }
+        val defaultPackage =
+            // 1. Primary path: ask CardEmulation about each discovered HCE/off-host service.
+            serviceComponentsByPkg.entries.firstOrNull { (_, components) -> components.any(isDefaultService) }?.key
+                // 2. Google Play Services' TapAndPay HCE service, which backs Google Wallet.
+                ?: GMS_PACKAGE.takeIf { googleWalletInstalled && isDefaultService(gmsTapAndPay) }
+                // 3. Fallback for pre-ROLE_WALLET / legacy Settings.Secure component storage.
+                ?: legacySecureDefaultPackage(context)
+
+        // Google Wallet's payments run in Play Services; show the wallet app, not GMS.
+        return if (defaultPackage == GMS_PACKAGE && googleWalletInstalled) {
+            PaymentSettingsRouter.GOOGLE_WALLET_PACKAGE
+        } else {
+            defaultPackage
         }
-
-        // 2. Explicit check for Google Play Services TapAndPay HCE service backing Google Wallet
-        if (googleWalletInstalled) {
-            val gmsTapAndPay = ComponentName(GMS_PACKAGE, GMS_TAP_AND_PAY_HCE_SERVICE)
-            if (isDefaultService(gmsTapAndPay)) {
-                return googleWalletPkg
-            }
-        }
-
-        // 3. Fallback for pre-ROLE_WALLET / legacy Settings.Secure component storage
-        val secureComponent = runCatching {
-            Settings.Secure.getString(context.contentResolver, SECURE_NFC_PAYMENT_DEFAULT_COMPONENT)
-        }.getOrNull()
-
-        if (!secureComponent.isNullOrBlank()) {
-            val parsed = ComponentName.unflattenFromString(secureComponent)
-            val pkg = parsed?.packageName
-            if (pkg != null) {
-                return if (pkg == GMS_PACKAGE && googleWalletInstalled) {
-                    googleWalletPkg
-                } else {
-                    pkg
-                }
-            }
-        }
-
-        return null
     }
+
+    private fun legacySecureDefaultPackage(context: Context): String? = runCatching {
+        Settings.Secure.getString(context.contentResolver, SECURE_NFC_PAYMENT_DEFAULT_COMPONENT)
+    }.getOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?.let { ComponentName.unflattenFromString(it)?.packageName }
 
     /** One NFC adapter / CardEmulation lookup, reused for every component of a scan. */
     private fun paymentDefaultChecker(context: Context): (ComponentName) -> Boolean {
@@ -270,32 +232,15 @@ object WalletDiscoveryRepository {
         }
     }
 
-    private fun defaultIsDefaultPaymentService(
-        context: Context,
-        component: ComponentName
-    ): Boolean {
-        return runCatching {
-            val adapter = NfcAdapter.getDefaultAdapter(context) ?: return false
-            val cardEmulation = CardEmulation.getInstance(adapter) ?: return false
-            cardEmulation.isDefaultServiceForCategory(component, CardEmulation.CATEGORY_PAYMENT)
-        }.getOrDefault(false)
-    }
+    private fun resolveAppLabel(pm: PackageManager, packageName: String): String? = runCatching {
+        val appInfo = pm.getApplicationInfo(
+            packageName,
+            PackageManager.ApplicationInfoFlags.of(0)
+        )
+        pm.getApplicationLabel(appInfo).toString().ifBlank { packageName }
+    }.getOrNull()
 
-    private fun resolveAppLabel(pm: PackageManager, packageName: String): String? {
-        return runCatching {
-            val appInfo = pm.getApplicationInfo(
-                packageName,
-                PackageManager.ApplicationInfoFlags.of(0)
-            )
-            pm.getApplicationLabel(appInfo).toString().ifBlank { packageName }
-        }.getOrNull()
-    }
-
-    private fun parseIsPaymentCategory(
-        pm: PackageManager,
-        serviceInfo: ServiceInfo,
-        metaKey: String
-    ): Boolean {
+    private fun parseIsPaymentCategory(pm: PackageManager, serviceInfo: ServiceInfo, metaKey: String): Boolean {
         val parser = runCatching {
             serviceInfo.loadXmlMetaData(pm, metaKey)
         }.getOrNull() ?: return true // If metadata XML isn't readable, default to visible so bank apps aren't missed
@@ -322,6 +267,5 @@ object WalletDiscoveryRepository {
         }
     }
 
-    private fun getStringSet(context: Context, key: Preferences.Key<Set<String>>): Set<String> =
-        AppPreferences.read(context)[key].orEmpty()
+    private fun getStringSet(context: Context, key: Preferences.Key<Set<String>>): Set<String> = AppPreferences.read(context)[key].orEmpty()
 }

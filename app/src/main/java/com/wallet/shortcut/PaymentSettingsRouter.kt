@@ -10,11 +10,7 @@ import android.provider.Settings
 import android.service.quicksettings.TileService
 import androidx.datastore.preferences.core.stringPreferencesKey
 
-enum class SwitchTarget(
-    val prefValue: String,
-    val action: String,
-    val subtitleResId: Int
-) {
+enum class SwitchTarget(val prefValue: String, val action: String, val subtitleResId: Int) {
     NFC_PAYMENTS(
         prefValue = "nfc_payments",
         action = Settings.ACTION_NFC_PAYMENT_SETTINGS,
@@ -32,8 +28,7 @@ enum class SwitchTarget(
     }
 
     companion object {
-        fun fromValue(value: String?): SwitchTarget? =
-            entries.firstOrNull { it.prefValue == value }
+        fun fromValue(value: String?): SwitchTarget? = entries.firstOrNull { it.prefValue == value }
     }
 }
 
@@ -56,7 +51,7 @@ object PaymentSettingsRouter {
     }
 
     fun requestTileRefresh(context: Context) {
-        runCatching {
+        ignoringFailures {
             TileService.requestListeningState(
                 context.applicationContext,
                 ComponentName(context.applicationContext, WalletTileService::class.java)
@@ -64,9 +59,7 @@ object PaymentSettingsRouter {
         }
     }
 
-    fun buildCandidateIntents(
-        preferredTarget: SwitchTarget
-    ): List<Intent> {
+    fun buildCandidateIntents(preferredTarget: SwitchTarget): List<Intent> {
         val actions = listOf(
             preferredTarget.action,
             preferredTarget.alternate().action,
@@ -80,10 +73,7 @@ object PaymentSettingsRouter {
         }
     }
 
-    fun buildBestIntent(
-        context: Context,
-        preferredTarget: SwitchTarget = getSelectedTarget(context)
-    ): Intent {
+    fun buildBestIntent(context: Context, preferredTarget: SwitchTarget = getSelectedTarget(context)): Intent {
         val pm = context.packageManager
         val candidates = buildCandidateIntents(preferredTarget)
         for (intent in candidates) {
@@ -94,10 +84,7 @@ object PaymentSettingsRouter {
         return candidates.first()
     }
 
-    fun launch(
-        context: Context,
-        preferredTarget: SwitchTarget = getSelectedTarget(context)
-    ): Boolean {
+    fun launch(context: Context, preferredTarget: SwitchTarget = getSelectedTarget(context)): Boolean {
         val candidates = buildCandidateIntents(preferredTarget)
         for (intent in candidates) {
             try {
@@ -118,16 +105,13 @@ object PaymentSettingsRouter {
         activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
     }
 
-    fun getGoogleWalletLaunchIntent(context: Context): Intent? {
-        return context.packageManager
-            .getLaunchIntentForPackage(GOOGLE_WALLET_PACKAGE)
-            ?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-    }
+    fun getGoogleWalletLaunchIntent(context: Context): Intent? = context.packageManager
+        .getLaunchIntentForPackage(GOOGLE_WALLET_PACKAGE)
+        ?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
-    fun isGoogleWalletInstalled(context: Context): Boolean =
-        getGoogleWalletLaunchIntent(context) != null
+    fun isGoogleWalletInstalled(context: Context): Boolean = getGoogleWalletLaunchIntent(context) != null
 
     fun launchGoogleWallet(context: Context): Boolean {
         val intent = getGoogleWalletLaunchIntent(context) ?: return false

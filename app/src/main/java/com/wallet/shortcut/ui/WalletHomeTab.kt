@@ -112,11 +112,7 @@ internal fun WalletHomeTab(
 }
 
 @Composable
-private fun WalletHeroIllustrationCard(
-    selectedTarget: SwitchTarget,
-    defaultWalletApp: DiscoveredWalletApp?,
-    cardBackground: Color
-) {
+private fun WalletHeroIllustrationCard(selectedTarget: SwitchTarget, defaultWalletApp: DiscoveredWalletApp?, cardBackground: Color) {
     val primary = MaterialTheme.colorScheme.primary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val onPrimary = MaterialTheme.colorScheme.onPrimary

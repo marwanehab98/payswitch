@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStoreFile
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -40,20 +39,23 @@ internal object AppPreferences {
     fun store(context: Context): DataStore<Preferences> {
         val app = context.applicationContext
         val file = app.preferencesDataStoreFile(DATASTORE_NAME)
-        instance?.let { if (it.file == file) return it.store }
-        return synchronized(this) {
-            instance?.let { if (it.file == file) return it.store }
-            // Only under tests does the file move (each test gets a fresh app directory).
-            instance?.scope?.cancel()
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val store = PreferenceDataStoreFactory.create(
-                migrations = listOf(SharedPreferencesMigration(app, WALLET_PREFS_NAME)),
-                scope = scope,
-                produceFile = { file }
-            )
-            instance = Instance(file, store, scope)
-            store
-        }
+        return instance?.takeIf { it.file == file }?.store
+            ?: synchronized(this) {
+                (instance?.takeIf { it.file == file } ?: createInstance(app, file)).store
+            }
+    }
+
+    /** Called under the lock. */
+    private fun createInstance(app: Context, file: File): Instance {
+        // Only under tests does the file move (each test gets a fresh app directory).
+        instance?.scope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + AppDispatchers.io)
+        val store = PreferenceDataStoreFactory.create(
+            migrations = listOf(SharedPreferencesMigration(app, WALLET_PREFS_NAME)),
+            scope = scope,
+            produceFile = { file }
+        )
+        return Instance(file, store, scope).also { instance = it }
     }
 
     fun read(context: Context): Preferences = runBlocking { store(context).data.first() }

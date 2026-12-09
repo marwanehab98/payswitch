@@ -48,7 +48,6 @@
         <activity
             android:name=".WalletPreferencesActivity"
             android:exported="true"
-            android:label="@string/app_name"
             android:theme="@style/Theme.Wallet.Preferences">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -69,7 +68,6 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:icon="@drawable/ic_wallet_monochrome"
-            android:label="@string/app_name"
             android:noHistory="true"
             android:roundIcon="@drawable/ic_wallet_monochrome"
             android:theme="@style/Theme.Wallet.Transparent" />

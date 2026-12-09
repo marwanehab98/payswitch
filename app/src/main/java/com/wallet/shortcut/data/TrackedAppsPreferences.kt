@@ -50,8 +50,7 @@ object TrackedAppsPreferences {
         }
     }
 
-    fun isAiParserEnabled(context: Context): Boolean =
-        AppPreferences.read(context)[KEY_AI_PARSER_ENABLED] ?: true
+    fun isAiParserEnabled(context: Context): Boolean = AppPreferences.read(context)[KEY_AI_PARSER_ENABLED] ?: true
 
     /** Blocking write; call off the main thread. */
     fun setAiParserEnabled(context: Context, enabled: Boolean) {
@@ -65,10 +64,11 @@ object TrackedAppsPreferences {
         val expected = ComponentName(context, PaySwitchNotificationListener::class.java)
         return flat.split(':').any { token ->
             val parsed = ComponentName.unflattenFromString(token)
-            parsed == expected || (
-                parsed?.packageName == expected.packageName &&
-                    parsed.className == expected.className
-                )
+            parsed == expected ||
+                (
+                    parsed?.packageName == expected.packageName &&
+                        parsed.className == expected.className
+                    )
         }
     }
 
@@ -99,19 +99,21 @@ object TrackedAppsPreferences {
         }.getOrDefault(emptyList())
 
         val byPkg = LinkedHashMap<String, TrackableAppOption>()
-        for (info in resolveInfos) {
-            val pkg = info.activityInfo?.packageName ?: continue
-            if (pkg == selfPkg || pkg in byPkg) continue
-            val label = runCatching {
-                info.loadLabel(pm).toString().ifBlank { pkg }
-            }.getOrDefault(pkg)
-            byPkg[pkg] = TrackableAppOption(
-                packageName = pkg,
-                label = label,
-                isDetectedWallet = pkg in detectedWallets,
-                isTracked = pkg in tracked
-            )
-        }
+        resolveInfos
+            .filter { it.activityInfo?.packageName.let { pkg -> pkg != null && pkg != selfPkg } }
+            .distinctBy { it.activityInfo.packageName }
+            .forEach { info ->
+                val pkg = info.activityInfo.packageName
+                val label = runCatching {
+                    info.loadLabel(pm).toString().ifBlank { pkg }
+                }.getOrDefault(pkg)
+                byPkg[pkg] = TrackableAppOption(
+                    packageName = pkg,
+                    label = label,
+                    isDetectedWallet = pkg in detectedWallets,
+                    isTracked = pkg in tracked
+                )
+            }
 
         // Ensure detected wallet apps are included even if not in launcher query
         for (wallet in walletApps) {

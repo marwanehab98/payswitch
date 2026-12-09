@@ -18,7 +18,10 @@ android {
         generateLocaleConfig = true
     }
     namespace = "com.wallet.shortcut"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13 and AndroidX Core 1.19 need the Android 17 QPR1 (37.1) SDK to compile against.
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.wallet.shortcut"
@@ -145,7 +148,6 @@ dependencies {
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    baseline = rootProject.file("config/detekt/baseline.xml")
     parallel = true
 }
 

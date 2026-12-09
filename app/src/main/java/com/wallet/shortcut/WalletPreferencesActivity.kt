@@ -80,11 +80,9 @@ class WalletPreferencesActivity : ComponentActivity() {
         override fun selectTarget(target: SwitchTarget) = viewModel.selectTarget(target)
         override fun openSelectedTarget() = this@WalletPreferencesActivity.openSelectedTarget()
         override fun openWalletApp(packageName: String) = this@WalletPreferencesActivity.openWalletApp(packageName)
-        override fun toggleWalletApp(packageName: String, visible: Boolean) =
-            viewModel.toggleWalletApp(packageName, visible)
+        override fun toggleWalletApp(packageName: String, visible: Boolean) = viewModel.toggleWalletApp(packageName, visible)
         override fun openNotificationAccess() = this@WalletPreferencesActivity.openNotificationAccess()
-        override fun toggleTrackedApp(packageName: String, tracked: Boolean) =
-            viewModel.toggleTrackedApp(packageName, tracked)
+        override fun toggleTrackedApp(packageName: String, tracked: Boolean) = viewModel.toggleTrackedApp(packageName, tracked)
         override fun toggleAiParser(enabled: Boolean) = viewModel.toggleAiParser(enabled)
         override fun downloadAiModel() = viewModel.downloadAiModel()
         override fun reparseAllLocal() = viewModel.reparseAllLocal()

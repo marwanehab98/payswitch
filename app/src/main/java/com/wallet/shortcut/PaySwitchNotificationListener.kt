@@ -10,7 +10,6 @@ import com.wallet.shortcut.data.PaySwitchDatabase
 import com.wallet.shortcut.data.TrackedAppsPreferences
 import com.wallet.shortcut.parser.HeuristicTransactionParser
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -27,7 +26,7 @@ import kotlinx.coroutines.launch
 class PaySwitchNotificationListener : NotificationListenerService() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val serviceScope = CoroutineScope(SupervisorJob() + AppDispatchers.io.limitedParallelism(1))
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -37,7 +36,7 @@ class PaySwitchNotificationListener : NotificationListenerService() {
         val appContext = applicationContext
         serviceScope.launch {
             for (sbn in current) {
-                runCatching { processNotification(appContext, sbn) }
+                ignoringFailures { processNotification(appContext, sbn) }
             }
         }
     }
@@ -51,7 +50,7 @@ class PaySwitchNotificationListener : NotificationListenerService() {
         if (sbn == null) return
         val appContext = applicationContext
         serviceScope.launch {
-            runCatching { processNotification(appContext, sbn) }
+            ignoringFailures { processNotification(appContext, sbn) }
         }
     }
 
@@ -69,7 +68,7 @@ class PaySwitchNotificationListener : NotificationListenerService() {
         fun requestRebindIfEnabled(context: Context) {
             if (isConnected) return
             if (!TrackedAppsPreferences.isNotificationAccessEnabled(context)) return
-            runCatching {
+            ignoringFailures {
                 requestRebind(
                     ComponentName(context.applicationContext, PaySwitchNotificationListener::class.java)
                 )
@@ -113,15 +112,13 @@ class PaySwitchNotificationListener : NotificationListenerService() {
             return insertedId != -1L
         }
 
-        private fun resolveAppLabel(context: Context, packageName: String): String {
-            return runCatching {
-                val pm = context.packageManager
-                val appInfo = pm.getApplicationInfo(
-                    packageName,
-                    PackageManager.ApplicationInfoFlags.of(0)
-                )
-                pm.getApplicationLabel(appInfo).toString().ifBlank { packageName }
-            }.getOrDefault(packageName)
-        }
+        private fun resolveAppLabel(context: Context, packageName: String): String = runCatching {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(
+                packageName,
+                PackageManager.ApplicationInfoFlags.of(0)
+            )
+            pm.getApplicationLabel(appInfo).toString().ifBlank { packageName }
+        }.getOrDefault(packageName)
     }
 }

@@ -166,14 +166,13 @@ class DataLayerRegressionTest {
         assertEquals(4, db.countPendingRawNotifications())
     }
 
-    private fun enqueue(body: String, postedAtMs: Long, pkg: String = "com.cib.pay"): Long =
-        db.enqueueRawNotification(
-            packageName = pkg,
-            appLabel = "Bank",
-            title = "Purchase approved",
-            body = body,
-            postedAtMs = postedAtMs
-        )
+    private fun enqueue(body: String, postedAtMs: Long, pkg: String = "com.cib.pay"): Long = db.enqueueRawNotification(
+        packageName = pkg,
+        appLabel = "Bank",
+        title = "Purchase approved",
+        body = body,
+        postedAtMs = postedAtMs
+    )
 
     private fun enqueuePurchase(i: Int) {
         db.enqueueRawNotification(
@@ -185,20 +184,19 @@ class DataLayerRegressionTest {
         )
     }
 
-    private fun transaction(dedupKey: String, merchant: String, source: ParseSource = ParseSource.AI) =
-        TransactionRecord(
-            dedupKey = dedupKey,
-            sourcePackage = "com.cib.pay",
-            walletLabel = "CIB",
-            amountMinor = 12_500L,
-            currency = "EGP",
-            merchant = merchant,
-            category = SpendingCategory.FOOD_DINING,
-            transactionTimeMs = 1_733_500_000_000L,
-            parseSource = source,
-            rawTitle = "Purchase",
-            rawBody = "Spent EGP 125.00 at $merchant"
-        )
+    private fun transaction(dedupKey: String, merchant: String, source: ParseSource = ParseSource.AI) = TransactionRecord(
+        dedupKey = dedupKey,
+        sourcePackage = "com.cib.pay",
+        walletLabel = "CIB",
+        amountMinor = 12_500L,
+        currency = "EGP",
+        merchant = merchant,
+        category = SpendingCategory.FOOD_DINING,
+        transactionTimeMs = 1_733_500_000_000L,
+        parseSource = source,
+        rawTitle = "Purchase",
+        rawBody = "Spent EGP 125.00 at $merchant"
+    )
 
     private class FakeAiParser(
         private val status: AiParserStatus,
@@ -208,7 +206,6 @@ class DataLayerRegressionTest {
     ) : AiTransactionParser {
         override suspend fun checkStatus(): AiParserStatus = status
         override suspend fun ensureDownloaded(onProgress: (String) -> Unit): AiParserStatus = status
-        override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome =
-            parseBlock(appLabel, title, body)
+        override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome = parseBlock(appLabel, title, body)
     }
 }

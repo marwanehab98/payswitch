@@ -2,7 +2,7 @@ package com.wallet.shortcut
 
 import com.wallet.shortcut.parser.AiParseOutcome
 import com.wallet.shortcut.parser.GeminiNanoTransactionParser
-import com.wallet.shortcut.parser.runCatchingCancellable
+import com.wallet.shortcut.runCatchingCancellable
 import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

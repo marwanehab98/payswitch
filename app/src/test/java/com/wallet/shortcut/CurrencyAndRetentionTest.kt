@@ -125,25 +125,20 @@ class CurrencyAndRetentionTest {
         assertEquals("EGP 30 recent", byKey.getValue("recent").rawBody)
     }
 
-    private fun tx(
-        key: String,
-        amountMinor: Long = 1_000L,
-        currency: String = "EGP",
-        timeMs: Long,
-        rawBody: String? = null
-    ) = TransactionRecord(
-        dedupKey = key,
-        sourcePackage = "com.bank",
-        walletLabel = "Bank",
-        amountMinor = amountMinor,
-        currency = currency,
-        merchant = "Shop",
-        category = SpendingCategory.OTHER,
-        transactionTimeMs = timeMs,
-        parseSource = ParseSource.HEURISTIC,
-        rawTitle = rawBody?.let { "Purchase" },
-        rawBody = rawBody
-    )
+    private fun tx(key: String, amountMinor: Long = 1_000L, currency: String = "EGP", timeMs: Long, rawBody: String? = null) =
+        TransactionRecord(
+            dedupKey = key,
+            sourcePackage = "com.bank",
+            walletLabel = "Bank",
+            amountMinor = amountMinor,
+            currency = currency,
+            merchant = "Shop",
+            category = SpendingCategory.OTHER,
+            transactionTimeMs = timeMs,
+            parseSource = ParseSource.HEURISTIC,
+            rawTitle = rawBody?.let { "Purchase" },
+            rawBody = rawBody
+        )
 
     private fun insertV1(db: SQLiteDatabase, key: String, amountMinor: Long, currency: String) {
         db.execSQL(

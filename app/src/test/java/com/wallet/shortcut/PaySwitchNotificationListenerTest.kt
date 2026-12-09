@@ -72,12 +72,9 @@ class PaySwitchNotificationListenerTest {
         assertEquals(1, db.getPendingRawNotifications().size)
     }
 
-    private fun buildSbn(
-        pkg: String,
-        title: String,
-        text: String,
-        flags: Int
-    ): StatusBarNotification {
+    // Tests need a concrete StatusBarNotification; only this (deprecated) constructor is public.
+    @Suppress("DEPRECATION")
+    private fun buildSbn(pkg: String, title: String, text: String, flags: Int): StatusBarNotification {
         val notification = Notification.Builder(context, "test")
             .setContentTitle(title)
             .setContentText(text)

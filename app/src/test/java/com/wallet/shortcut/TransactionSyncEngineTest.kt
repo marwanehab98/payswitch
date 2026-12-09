@@ -166,8 +166,7 @@ class TransactionSyncEngineTest {
     ) : AiTransactionParser {
         override suspend fun checkStatus(): AiParserStatus = status
         override suspend fun ensureDownloaded(onProgress: (String) -> Unit): AiParserStatus = status
-        override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome =
-            parseBlock(appLabel, title, body)
+        override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome = parseBlock(appLabel, title, body)
         override fun close() = Unit
     }
 }

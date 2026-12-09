@@ -65,7 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wallet.shortcut.R
@@ -137,7 +136,7 @@ internal fun ActivityTabContent(
     val todayLabel = stringResource(R.string.today)
     val yesterdayLabel = stringResource(R.string.yesterday)
     val grouped = remember(filteredTransactions, today, locale, zone, todayLabel, yesterdayLabel) {
-        groupTransactionsByDay(filteredTransactions, today, zone, locale, todayLabel, yesterdayLabel)
+        groupTransactionsByDay(filteredTransactions, zone, DayHeadings(today, todayLabel, yesterdayLabel, locale))
     }
     val presentCategories = remember(monthTransactions) {
         monthTransactions.map { it.category }.distinct()
@@ -470,13 +469,7 @@ private val BLOCK_SPACING = 16.dp
 
 /** 36dp visual circle inside a 48dp touch target (accessibility minimum). */
 @Composable
-private fun MonthNavButton(
-    @DrawableRes iconRes: Int,
-    contentDescription: String,
-    iconSize: Dp,
-    tag: String,
-    onClick: () -> Unit
-) {
+private fun MonthNavButton(@DrawableRes iconRes: Int, contentDescription: String, tag: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -494,7 +487,7 @@ private fun MonthNavButton(
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = contentDescription,
-                    modifier = Modifier.size(iconSize)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -554,9 +547,8 @@ private fun MonthlySpendingSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 MonthNavButton(
-                    iconRes = R.drawable.ic_arrow_back,
+                    iconRes = R.drawable.ic_chevron_left,
                     contentDescription = stringResource(R.string.cd_previous_month),
-                    iconSize = 18.dp,
                     tag = "button_prev_month",
                     onClick = onPrevMonth
                 )
@@ -571,7 +563,6 @@ private fun MonthlySpendingSummaryCard(
                 MonthNavButton(
                     iconRes = R.drawable.ic_chevron_right,
                     contentDescription = stringResource(R.string.cd_next_month),
-                    iconSize = 20.dp,
                     tag = "button_next_month",
                     onClick = onNextMonth
                 )
@@ -662,14 +653,7 @@ private fun MonthlySpendingSummaryCard(
 }
 
 @Composable
-private fun TransactionRow(
-    tx: TransactionRecord,
-    shape: Shape,
-    cardBackground: Color,
-    locale: Locale,
-    zone: ZoneId,
-    onClick: () -> Unit
-) {
+private fun TransactionRow(tx: TransactionRecord, shape: Shape, cardBackground: Color, locale: Locale, zone: ZoneId, onClick: () -> Unit) {
     val timeText = remember(tx.transactionTimeMs, locale, zone) {
         UiDateFormats.formatter("HH:mm", locale).format(Instant.ofEpochMilli(tx.transactionTimeMs).atZone(zone))
     }
@@ -1122,32 +1106,32 @@ private fun AddManualTransactionSheet(
     }
 }
 
+/** List headings for a day: "Today", "Yesterday", or a short localized date. */
+internal class DayHeadings(
+    private val today: LocalDate,
+    private val todayLabel: String,
+    private val yesterdayLabel: String,
+    locale: Locale
+) {
+    private val dateFormatter = UiDateFormats.formatter("EEE, MMM d", locale)
+
+    fun of(date: LocalDate): String = when (date) {
+        today -> todayLabel
+        today.minusDays(1) -> yesterdayLabel
+        else -> dateFormatter.format(date)
+    }
+}
+
+/** Groups transactions under day headings, keeping their order. */
 internal fun groupTransactionsByDay(
     transactions: List<TransactionRecord>,
-    today: LocalDate,
     zone: ZoneId,
-    locale: Locale,
-    todayLabel: String,
-    yesterdayLabel: String
-): List<Pair<String, List<TransactionRecord>>> {
-    val yesterday = today.minusDays(1)
-    val dayFormatter = UiDateFormats.formatter("EEE, MMM d", locale)
-
-    val groups = LinkedHashMap<String, MutableList<TransactionRecord>>()
-    for (tx in transactions) {
-        val date = Instant.ofEpochMilli(tx.transactionTimeMs).atZone(zone).toLocalDate()
-        val heading = when (date) {
-            today -> todayLabel
-            yesterday -> yesterdayLabel
-            else -> dayFormatter.format(date)
-        }
-        groups.getOrPut(heading) { mutableListOf() }.add(tx)
-    }
-    return groups.entries.map { it.key to it.value }
-}
+    headings: DayHeadings
+): List<Pair<String, List<TransactionRecord>>> = transactions
+    .groupBy { headings.of(Instant.ofEpochMilli(it.transactionTimeMs).atZone(zone).toLocalDate()) }
+    .map { (heading, dayTransactions) -> heading to dayTransactions }
 
 /** Modal sheet state that opens straight to full height (no half-expanded stop). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun rememberFullHeightSheetState() =
-    rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+private fun rememberFullHeightSheetState() = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))

@@ -203,10 +203,7 @@ class WalletViewModelTest {
         parseSource = ParseSource.HEURISTIC
     )
 
-    private fun viewModel(
-        ai: AiTransactionParser,
-        handle: SavedStateHandle = SavedStateHandle()
-    ) = WalletViewModel(
+    private fun viewModel(ai: AiTransactionParser, handle: SavedStateHandle = SavedStateHandle()) = WalletViewModel(
         app = app,
         database = db,
         syncEngine = TransactionSyncEngine(db, ai),
@@ -229,11 +226,9 @@ class WalletViewModelTest {
         private val onDownload: (suspend ((String) -> Unit) -> AiParserStatus)? = null
     ) : AiTransactionParser {
         override suspend fun checkStatus(): AiParserStatus = status
-        override suspend fun ensureDownloaded(onProgress: (String) -> Unit): AiParserStatus =
-            onDownload?.invoke(onProgress) ?: status
+        override suspend fun ensureDownloaded(onProgress: (String) -> Unit): AiParserStatus = onDownload?.invoke(onProgress) ?: status
 
-        override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome =
-            AiParseOutcome.Unavailable("fake")
+        override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome = AiParseOutcome.Unavailable("fake")
     }
 
     private companion object {

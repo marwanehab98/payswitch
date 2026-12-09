@@ -22,40 +22,25 @@ enum class SpendingCategory(val displayName: String, @param:StringRes val labelR
     OTHER("Other", R.string.category_other);
 
     companion object {
+        /** Loose matches for model output that isn't an exact category name, checked in order. */
+        private val NAME_KEYWORDS = listOf(
+            FOOD_DINING to listOf("food", "dining", "coffee", "restaurant", "cafe"),
+            GROCERIES to listOf("grocer", "supermarket", "market"),
+            TRANSPORT to listOf("transport", "uber", "fuel", "gas", "transit"),
+            SHOPPING to listOf("shop", "retail", "cloth", "electronics"),
+            BILLS_UTILITIES to listOf("bill", "util", "telecom", "internet"),
+            HEALTH to listOf("health", "pharm", "medical", "clinic"),
+            ENTERTAINMENT to listOf("entertain", "cinema", "movie", "subscr")
+        )
+
         fun fromName(raw: String?): SpendingCategory {
-            if (raw.isNullOrBlank()) return OTHER
-            val normalized = raw.trim().lowercase(Locale.ROOT)
-            entries.firstOrNull {
-                it.name.lowercase(Locale.ROOT) == normalized ||
-                    it.displayName.lowercase(Locale.ROOT) == normalized
-            }?.let { return it }
-
-            return when {
-                normalized.contains("food") || normalized.contains("dining") ||
-                    normalized.contains("coffee") || normalized.contains("restaurant") ||
-                    normalized.contains("cafe") -> FOOD_DINING
-
-                normalized.contains("grocer") || normalized.contains("supermarket") ||
-                    normalized.contains("market") -> GROCERIES
-
-                normalized.contains("transport") || normalized.contains("uber") ||
-                    normalized.contains("fuel") || normalized.contains("gas") ||
-                    normalized.contains("transit") -> TRANSPORT
-
-                normalized.contains("shop") || normalized.contains("retail") ||
-                    normalized.contains("cloth") || normalized.contains("electronics") -> SHOPPING
-
-                normalized.contains("bill") || normalized.contains("util") ||
-                    normalized.contains("telecom") || normalized.contains("internet") -> BILLS_UTILITIES
-
-                normalized.contains("health") || normalized.contains("pharm") ||
-                    normalized.contains("medical") || normalized.contains("clinic") -> HEALTH
-
-                normalized.contains("entertain") || normalized.contains("cinema") ||
-                    normalized.contains("movie") || normalized.contains("subscr") -> ENTERTAINMENT
-
-                else -> OTHER
+            val normalized = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (normalized.isEmpty()) return OTHER
+            return entries.firstOrNull {
+                it.name.lowercase(Locale.ROOT) == normalized || it.displayName.lowercase(Locale.ROOT) == normalized
             }
+                ?: NAME_KEYWORDS.firstOrNull { (_, keywords) -> keywords.any { it in normalized } }?.first
+                ?: OTHER
         }
     }
 }
@@ -67,8 +52,7 @@ enum class ParseSource(val label: String, @param:StringRes val labelRes: Int) {
     MANUAL("Manual", R.string.source_manual);
 
     companion object {
-        fun fromRaw(raw: String?): ParseSource =
-            entries.firstOrNull { it.name == raw } ?: HEURISTIC
+        fun fromRaw(raw: String?): ParseSource = entries.firstOrNull { it.name == raw } ?: HEURISTIC
     }
 }
 
@@ -80,8 +64,7 @@ enum class RawNotificationStatus(@param:StringRes val labelRes: Int) {
     FAILED(R.string.raw_status_failed);
 
     companion object {
-        fun fromRaw(raw: String?): RawNotificationStatus =
-            entries.firstOrNull { it.name == raw } ?: PENDING
+        fun fromRaw(raw: String?): RawNotificationStatus = entries.firstOrNull { it.name == raw } ?: PENDING
     }
 }
 
@@ -127,12 +110,7 @@ data class RawNotificationRecord(
     val lastError: String? = null
 )
 
-data class TrackableAppOption(
-    val packageName: String,
-    val label: String,
-    val isDetectedWallet: Boolean,
-    val isTracked: Boolean
-)
+data class TrackableAppOption(val packageName: String, val label: String, val isDetectedWallet: Boolean, val isTracked: Boolean)
 
 data class ParsedTransactionCandidate(
     val isTransaction: Boolean,
@@ -153,11 +131,13 @@ const val MAX_AMOUNT_MINOR: Long = MAX_AMOUNT_MAJOR * 100
  * ISO 4217 minor-unit digits for [currency]: 3 for KWD/BHD/OMR/JOD/TND/LYD, 0 for JPY/KRW, 2 otherwise.
  * Amounts are stored as integers in these minor units (fils for KWD, cents for USD, piasters for EGP).
  */
+private const val MAX_FRACTION_DIGITS = 3
+
 fun currencyFractionDigits(currency: String?): Int {
     if (currency.isNullOrBlank()) return 2
     return runCatching { Currency.getInstance(currency.trim().uppercase(Locale.ROOT)).defaultFractionDigits }
         .getOrNull()
-        ?.takeIf { it in 0..3 }
+        ?.takeIf { it in 0..MAX_FRACTION_DIGITS }
         ?: 2
 }
 
@@ -180,25 +160,23 @@ fun minorToPlainDecimal(amountMinor: Long, currency: String?): String =
  * - Treats other commas as grouping separators ("1,234.50", "1,234,567").
  * - Rejects NaN, Infinity, non-positive and oversized values instead of throwing.
  */
-fun parseAmountToMinor(input: String, currency: String? = null): Long? {
-    val normalized = normalizeAmountDigits(input).trim().replace(" ", "")
-    if (normalized.isEmpty()) return null
-    val canonical = if (
-        normalized.count { it == ',' } == 1 &&
+fun parseAmountToMinor(input: String, currency: String? = null): Long? =
+    canonicalDecimal(normalizeAmountDigits(input).trim().replace(" ", ""))
+        .takeIf { text -> text.isNotEmpty() && text.all { it.isDigit() || it in DECIMAL_SYMBOLS } }
+        ?.toBigDecimalOrNull()
+        ?.takeIf { it.signum() > 0 && it <= BigDecimal.valueOf(MAX_AMOUNT_MAJOR) }
+        ?.let { decimalToMinor(it, currency) }
+        ?.takeIf { it > 0L }
+
+/** The non-digit characters [String.toBigDecimalOrNull] may see after [canonicalDecimal]. */
+private val DECIMAL_SYMBOLS = setOf('.', '-', '+', 'e', 'E')
+
+/** Turns a decimal comma ("245,50") into a dot and drops grouping commas ("1,234.50"). */
+private fun canonicalDecimal(normalized: String): String {
+    val isDecimalComma = normalized.count { it == ',' } == 1 &&
         !normalized.contains('.') &&
         normalized.substringAfter(',').length in 1..2
-    ) {
-        normalized.replace(',', '.')
-    } else {
-        normalized.replace(",", "")
-    }
-    if (canonical.any { !(it.isDigit() || it == '.' || it == '-' || it == '+' || it == 'e' || it == 'E') }) {
-        return null
-    }
-    val decimal = canonical.toBigDecimalOrNull() ?: return null
-    if (decimal.signum() <= 0 || decimal > BigDecimal.valueOf(MAX_AMOUNT_MAJOR)) return null
-    val minor = decimalToMinor(decimal, currency) ?: return null
-    return minor.takeIf { it > 0L }
+    return if (isDecimalComma) normalized.replace(',', '.') else normalized.replace(",", "")
 }
 
 private fun normalizeAmountDigits(input: String): String {

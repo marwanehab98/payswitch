@@ -26,7 +26,6 @@ import java.time.ZoneId
 import java.util.Currency
 import java.util.Locale
 import java.util.UUID
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -227,13 +226,7 @@ class WalletViewModel(
         }
     }
 
-    fun addManualTransaction(
-        merchant: String,
-        amountMinor: Long,
-        currency: String,
-        category: SpendingCategory,
-        note: String?
-    ) {
+    fun addManualTransaction(merchant: String, amountMinor: Long, currency: String, category: SpendingCategory, note: String?) {
         val record = TransactionRecord(
             dedupKey = "manual-${UUID.randomUUID()}",
             sourcePackage = app.packageName,
@@ -276,17 +269,13 @@ class WalletViewModel(
     fun exportCsv(uri: Uri) {
         viewModelScope.launch {
             val result = withContext(ioDispatcher) {
-                try {
+                runCatchingCancellable {
                     val snapshot = database.getAllTransactions()
                     val csv = PaySwitchDatabase.exportTransactionsToCsv(snapshot)
                     app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
                         writer.write(csv)
                     } ?: error("Unable to open output stream")
-                    Result.success(snapshot.size)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    Result.failure(t)
+                    snapshot.size
                 }
             }
             result.fold(
@@ -365,9 +354,8 @@ class WalletViewModel(
         }
     }
 
-    private fun localeCurrency(): String =
-        runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrNull()
-            ?: WalletUiState.DEFAULT_CURRENCY
+    private fun localeCurrency(): String = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrNull()
+        ?: WalletUiState.DEFAULT_CURRENCY
 
     private data class DatabaseSnapshot(
         val month: YearMonth,
@@ -388,12 +376,10 @@ class WalletViewModel(
             return null
         }
         return try {
-            block()
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            emit(app.getString(R.string.msg_something_went_wrong, t.message ?: t::class.java.simpleName), long = true)
-            null
+            runCatchingCancellable { block() }.getOrElse { t ->
+                emitFailure(t)
+                null
+            }
         } finally {
             setProgress(null)
             aiWorkMutex.unlock()
@@ -402,14 +388,12 @@ class WalletViewModel(
 
     private fun launchSafely(block: suspend () -> Unit) {
         viewModelScope.launch {
-            try {
-                block()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                emit(app.getString(R.string.msg_something_went_wrong, t.message ?: t::class.java.simpleName), long = true)
-            }
+            runCatchingCancellable { block() }.onFailure { emitFailure(it) }
         }
+    }
+
+    private suspend fun emitFailure(t: Throwable) {
+        emit(app.getString(R.string.msg_something_went_wrong, t.message ?: t::class.java.simpleName), long = true)
     }
 
     /** Thread-safe: may be called from IO-thread progress callbacks. */

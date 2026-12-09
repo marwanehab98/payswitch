@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import androidx.annotation.VisibleForTesting
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import com.wallet.shortcut.ignoringFailures
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -33,6 +34,7 @@ internal object DatabaseEncryption {
     private const val WRAPPED_PASSPHRASE_FILE = "db_passphrase.bin"
     private const val GCM_TAG_BITS = 128
     private const val PASSPHRASE_BYTES = 32
+    private const val WRAPPING_KEY_BITS = 256
     private val SQLITE_PLAINTEXT_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     @Volatile
@@ -43,6 +45,8 @@ internal object DatabaseEncryption {
      * Falls back to platform SQLite only when SQLCipher or the Keystore is unavailable *and* the
      * file is not already encrypted (e.g. under Robolectric), so existing data is never orphaned.
      */
+    // A missing native library surfaces as UnsatisfiedLinkError, so this must catch Throwable.
+    @Suppress("TooGenericExceptionCaught")
     fun openHelperFactory(context: Context, dbName: String): SupportSQLiteOpenHelper.Factory {
         val dbFile = context.getDatabasePath(dbName)
         return try {
@@ -108,7 +112,7 @@ internal object DatabaseEncryption {
                 WRAPPING_KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
-                .setKeySize(256)
+                .setKeySize(WRAPPING_KEY_BITS)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 // The notification listener writes while the device is locked: no auth binding.
@@ -160,7 +164,7 @@ internal object DatabaseEncryption {
             encrypted.rawExecSQL("ATTACH DATABASE '$source' AS plaintext KEY ''")
             encrypted.rawExecSQL("SELECT sqlcipher_export('main', 'plaintext')")
             encrypted.version = version
-            runCatching { encrypted.rawExecSQL("DETACH DATABASE plaintext") }
+            ignoringFailures { encrypted.rawExecSQL("DETACH DATABASE plaintext") }
         } finally {
             encrypted.close()
         }

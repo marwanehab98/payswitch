@@ -10,10 +10,12 @@ import com.wallet.shortcut.data.AiParserStatus
 import com.wallet.shortcut.data.ParsedTransactionCandidate
 import com.wallet.shortcut.data.SpendingCategory
 import com.wallet.shortcut.data.parseAmountToMinor
-import kotlin.coroutines.cancellation.CancellationException
+import com.wallet.shortcut.ignoringFailures
+import com.wallet.shortcut.runCatchingCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import org.json.JSONException
 import org.json.JSONObject
 
 sealed interface AiParseOutcome {
@@ -35,22 +37,7 @@ interface AiTransactionParser {
     fun close() {}
 }
 
-/**
- * Like [runCatching] but never swallows [CancellationException], so cancelling the caller's
- * scope stops the work instead of being reported as an ordinary failure.
- */
-internal inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
-    try {
-        Result.success(block())
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (t: Throwable) {
-        Result.failure(t)
-    }
-
-class GeminiNanoTransactionParser(
-    private val clock: () -> Long = System::currentTimeMillis
-) : AiTransactionParser {
+class GeminiNanoTransactionParser(private val clock: () -> Long = System::currentTimeMillis) : AiTransactionParser {
 
     private val lock = Any()
     private var cachedModel: GenerativeModel? = null
@@ -68,7 +55,7 @@ class GeminiNanoTransactionParser(
      * binding race documented in googlesamples/mlkit#1071.
      */
     override fun warmUp() {
-        runCatching { getOrCreateModel() }
+        ignoringFailures { getOrCreateModel() }
     }
 
     private fun getOrCreateModel(): GenerativeModel = synchronized(lock) {
@@ -142,16 +129,12 @@ class GeminiNanoTransactionParser(
             }
             checkStatus()
         }.getOrElse { error ->
-            lastStatusDetail = (error.message ?: error::class.java.simpleName).take(160)
+            lastStatusDetail = (error.message ?: error::class.java.simpleName).take(MAX_STATUS_DETAIL_CHARS)
             AiParserStatus.UNAVAILABLE
         }
     }
 
-    override suspend fun parse(
-        appLabel: String,
-        title: String,
-        body: String
-    ): AiParseOutcome {
+    override suspend fun parse(appLabel: String, title: String, body: String): AiParseOutcome {
         // Callers (e.g. TransactionSyncEngine) usually verify READY just before a batch; avoid an
         // extra AICore IPC per notification while that confirmation is fresh.
         val recentlyReady = readyConfirmedAtMs != NOT_CONFIRMED &&
@@ -165,7 +148,7 @@ class GeminiNanoTransactionParser(
         }
 
         val prompt = buildExtractionPrompt(appLabel, title, body)
-        return try {
+        return runCatchingCancellable {
             val request = generateContentRequest(TextPart(prompt)) {
                 temperature = 0.0f
                 candidateCount = 1
@@ -173,9 +156,7 @@ class GeminiNanoTransactionParser(
             val response = getOrCreateModel().generateContent(request)
             val rawOutput = response.candidates.firstOrNull()?.text.orEmpty()
             parseModelJsonResponse(rawOutput, appLabel, title, body)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
+        }.getOrElse { e ->
             // If the failure was caused by our scope being torn down (e.g. close() during
             // cancellation), surface the cancellation rather than a parse failure.
             currentCoroutineContext().ensureActive()
@@ -187,7 +168,7 @@ class GeminiNanoTransactionParser(
     override fun close() {
         synchronized(lock) {
             closed = true
-            runCatching { cachedModel?.close() }
+            ignoringFailures { cachedModel?.close() }
             cachedModel = null
         }
         readyConfirmedAtMs = NOT_CONFIRMED
@@ -197,7 +178,10 @@ class GeminiNanoTransactionParser(
         private const val NOT_CONFIRMED = -1L
         private const val READY_CACHE_MS = 60_000L
         private const val MAX_FIELD_CHARS = 512
-        private val CONTROL_CHARS = Regex("[\\p{Cntrl}&&[^\\n\\t]]")
+        private const val MAX_STATUS_DETAIL_CHARS = 160
+        private const val MAX_MERCHANT_CHARS = 60
+        private const val CARD_LAST_DIGITS = 4
+        private val CONTROL_CHARS = Regex("""[\p{Cntrl}&&[^\n\t]]""")
 
         /** Strips control characters and bounds length of untrusted notification text. */
         internal fun sanitizeUntrusted(value: String, maxChars: Int = MAX_FIELD_CHARS): String =
@@ -229,66 +213,58 @@ JSON:
             """.trimIndent()
         }
 
-        internal fun parseModelJsonResponse(
-            rawOutput: String,
-            appLabel: String,
-            title: String,
-            body: String
-        ): AiParseOutcome {
+        internal fun parseModelJsonResponse(rawOutput: String, appLabel: String, title: String, body: String): AiParseOutcome {
             val jsonSlice = extractJsonObject(rawOutput)
                 ?: return AiParseOutcome.Failed("Model did not return JSON")
-
-            return try {
-                val obj = JSONObject(jsonSlice)
-                val isTx = obj.optBoolean("is_transaction", false)
-                if (!isTx) {
-                    return AiParseOutcome.Parsed(ParsedTransactionCandidate(isTransaction = false))
-                }
-
-                val currency = HeuristicTransactionParser.normalizeCurrency(
-                    obj.optStringOrNull("currency")
-                )
-                val amountMinor = when (val amountRaw = obj.opt("amount")) {
-                    is Number -> parseAmountToMinor(amountRaw.toString(), currency)
-                    is String -> parseAmountToMinor(amountRaw, currency)
-                    else -> null
-                } ?: return AiParseOutcome.Failed("Missing or invalid amount in JSON")
-
-                // Approach D guardrail: confirm the extracted number actually exists in the raw notification
-                if (!HeuristicTransactionParser.verifyAmountInText(amountMinor, currency, title, body)) {
-                    return AiParseOutcome.Failed("Amount failed text verification guardrail")
-                }
-                val merchant = obj.optStringOrNull("merchant")
-                    .orEmpty()
-                    .trim()
-                    .take(60)
-                    .ifBlank { appLabel.ifBlank { "Card purchase" } }
-
-                val category = SpendingCategory.fromName(obj.optStringOrNull("category"))
-                    .let { cat ->
-                        if (cat == SpendingCategory.OTHER) {
-                            HeuristicTransactionParser.inferCategory(merchant, "$title $body")
-                        } else {
-                            cat
-                        }
-                    }
-
-                val rawCard = obj.optStringOrNull("card_last4").orEmpty().trim()
-                val cardLast4 = rawCard.takeIf { it.length == 4 && it.all(Char::isDigit) }
-
-                AiParseOutcome.Parsed(
-                    ParsedTransactionCandidate(
-                        isTransaction = true,
-                        amountMinor = amountMinor,
-                        currency = currency,
-                        merchant = merchant,
-                        category = category,
-                        cardLast4 = cardLast4
-                    )
-                )
-            } catch (e: Exception) {
-                AiParseOutcome.Failed("Invalid JSON: ${e.message}")
+            val obj = try {
+                JSONObject(jsonSlice)
+            } catch (e: JSONException) {
+                return AiParseOutcome.Failed("Invalid JSON: ${e.message}")
             }
+            if (!obj.optBoolean("is_transaction", false)) {
+                return AiParseOutcome.Parsed(ParsedTransactionCandidate(isTransaction = false))
+            }
+
+            val currency = HeuristicTransactionParser.normalizeCurrency(obj.optStringOrNull("currency"))
+            val amountMinor = when (val amountRaw = obj.opt("amount")) {
+                is Number -> parseAmountToMinor(amountRaw.toString(), currency)
+                is String -> parseAmountToMinor(amountRaw, currency)
+                else -> null
+            }
+            return when {
+                amountMinor == null -> AiParseOutcome.Failed("Missing or invalid amount in JSON")
+                // Approach D guardrail: confirm the extracted number actually exists in the raw notification
+                !HeuristicTransactionParser.verifyAmountInText(amountMinor, currency, title, body) ->
+                    AiParseOutcome.Failed("Amount failed text verification guardrail")
+                else -> AiParseOutcome.Parsed(transactionCandidate(obj, amountMinor, currency, appLabel, "$title $body"))
+            }
+        }
+
+        private fun transactionCandidate(
+            obj: JSONObject,
+            amountMinor: Long,
+            currency: String,
+            appLabel: String,
+            notificationText: String
+        ): ParsedTransactionCandidate {
+            val merchant = obj.optStringOrNull("merchant")
+                .orEmpty()
+                .trim()
+                .take(MAX_MERCHANT_CHARS)
+                .ifBlank { appLabel.ifBlank { "Card purchase" } }
+            val category = SpendingCategory.fromName(obj.optStringOrNull("category"))
+                .takeUnless { it == SpendingCategory.OTHER }
+                ?: HeuristicTransactionParser.inferCategory(merchant, notificationText)
+            val cardLast4 = obj.optStringOrNull("card_last4").orEmpty().trim()
+                .takeIf { it.length == CARD_LAST_DIGITS && it.all(Char::isDigit) }
+            return ParsedTransactionCandidate(
+                isTransaction = true,
+                amountMinor = amountMinor,
+                currency = currency,
+                merchant = merchant,
+                category = category,
+                cardLast4 = cardLast4
+            )
         }
 
         /** Android's [JSONObject.optString] returns the literal "null" for JSON nulls; this does not. */

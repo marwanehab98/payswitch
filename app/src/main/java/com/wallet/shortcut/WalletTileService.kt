@@ -83,12 +83,12 @@ class WalletTileService : TileService() {
 
         @VisibleForTesting
         @Volatile
-        internal var backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO
+        internal var backgroundDispatcher: CoroutineDispatcher = AppDispatchers.io
 
         @VisibleForTesting
         internal fun resetForTests() {
             lastDefaultWalletLabel = null
-            backgroundDispatcher = Dispatchers.IO
+            backgroundDispatcher = AppDispatchers.io
         }
     }
 }

@@ -120,8 +120,10 @@ internal fun WalletSettingsTab(
             SectionHeader(stringResource(R.string.section_spending_tracker))
 
             val showDownloadRow = aiParserEnabled && aiStatus == AiParserStatus.DOWNLOADABLE
-            val showReparseRow = !showDownloadRow && aiParserEnabled &&
-                aiStatus == AiParserStatus.READY && heuristicCount > 0
+            val showReparseRow = !showDownloadRow &&
+                aiParserEnabled &&
+                aiStatus == AiParserStatus.READY &&
+                heuristicCount > 0
             val totalTrackerRows = 5 + if (showDownloadRow || showReparseRow) 1 else 0
             var rowIndex = 0
 

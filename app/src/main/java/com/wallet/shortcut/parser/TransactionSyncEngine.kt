@@ -21,11 +21,7 @@ data class SyncResult(
     val aiStatusDetail: String? = null
 )
 
-data class TestParseResult(
-    val candidate: ParsedTransactionCandidate,
-    val source: ParseSource,
-    val diagnostic: String
-)
+data class TestParseResult(val candidate: ParsedTransactionCandidate, val source: ParseSource, val diagnostic: String)
 
 class TransactionSyncEngine(
     private val db: PaySwitchDatabase,
@@ -43,20 +39,14 @@ class TransactionSyncEngine(
         return aiParser.checkStatus()
     }
 
-    suspend fun requestAiDownload(
-        context: Context,
-        onProgress: (String) -> Unit = {}
-    ): AiParserStatus {
+    suspend fun requestAiDownload(context: Context, onProgress: (String) -> Unit = {}): AiParserStatus {
         if (!TrackedAppsPreferences.isAiParserEnabled(context)) {
             return AiParserStatus.DISABLED
         }
         return aiParser.ensureDownloaded(onProgress)
     }
 
-    suspend fun syncPendingNotifications(
-        context: Context,
-        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
-    ): SyncResult {
+    suspend fun syncPendingNotifications(context: Context, onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }): SyncResult {
         val aiStatus = checkAiStatus(context)
         db.purgeRawTextOlderThan(clock() - RAW_TEXT_RETENTION_MS)
         val total = db.countPendingRawNotifications()
@@ -102,10 +92,7 @@ class TransactionSyncEngine(
         )
     }
 
-    suspend fun reparseHeuristicTransactions(
-        context: Context,
-        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
-    ): Int {
+    suspend fun reparseHeuristicTransactions(context: Context, onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }): Int {
         val aiStatus = checkAiStatus(context)
         if (aiStatus != AiParserStatus.READY) return 0
 
@@ -139,10 +126,7 @@ class TransactionSyncEngine(
         return upgraded
     }
 
-    suspend fun reparseSingleTransaction(
-        context: Context,
-        tx: TransactionRecord
-    ): TransactionRecord? {
+    suspend fun reparseSingleTransaction(context: Context, tx: TransactionRecord): TransactionRecord? {
         if (checkAiStatus(context) != AiParserStatus.READY) return null
         val title = tx.rawTitle.orEmpty()
         val body = tx.rawBody.orEmpty()
@@ -169,55 +153,35 @@ class TransactionSyncEngine(
         return null
     }
 
-    suspend fun testParse(
-        context: Context,
-        appLabel: String,
-        title: String,
-        body: String
-    ): TestParseResult {
+    suspend fun testParse(context: Context, appLabel: String, title: String, body: String): TestParseResult {
         val aiStatus = checkAiStatus(context)
-        if (aiStatus == AiParserStatus.READY) {
-            when (val aiOutcome = aiParser.parse(appLabel, title, body)) {
-                is AiParseOutcome.Parsed -> {
-                    return TestParseResult(
-                        candidate = aiOutcome.candidate,
-                        source = ParseSource.AI,
-                        diagnostic = "Parsed on-device with Gemini Nano"
-                    )
-                }
-
-                is AiParseOutcome.Failed -> {
-                    val fallback = HeuristicTransactionParser.parse(appLabel, title, body)
-                    return TestParseResult(
-                        candidate = fallback,
-                        source = ParseSource.HEURISTIC,
-                        diagnostic = "Gemini Nano fallback (${aiOutcome.reason})"
-                    )
-                }
-
-                is AiParseOutcome.Unavailable -> {
-                    val fallback = HeuristicTransactionParser.parse(appLabel, title, body)
-                    return TestParseResult(
-                        candidate = fallback,
-                        source = ParseSource.HEURISTIC,
-                        diagnostic = aiOutcome.reason
-                    )
-                }
-            }
+        val aiOutcome = if (aiStatus == AiParserStatus.READY) aiParser.parse(appLabel, title, body) else null
+        if (aiOutcome is AiParseOutcome.Parsed) {
+            return TestParseResult(
+                candidate = aiOutcome.candidate,
+                source = ParseSource.AI,
+                diagnostic = "Parsed on-device with Gemini Nano"
+            )
         }
+        val diagnostic = when (aiOutcome) {
+            is AiParseOutcome.Failed -> "Gemini Nano fallback (${aiOutcome.reason})"
+            is AiParseOutcome.Unavailable -> aiOutcome.reason
+            else -> statusDiagnostic(aiStatus)
+        }
+        return TestParseResult(
+            candidate = HeuristicTransactionParser.parse(appLabel, title, body),
+            source = ParseSource.HEURISTIC,
+            diagnostic = diagnostic
+        )
+    }
 
-        val fallback = HeuristicTransactionParser.parse(appLabel, title, body)
+    private fun statusDiagnostic(aiStatus: AiParserStatus): String {
         val detail = aiParser.lastStatusDetail
-        val diag = if (!detail.isNullOrBlank() && aiStatus == AiParserStatus.UNAVAILABLE) {
+        return if (!detail.isNullOrBlank() && aiStatus == AiParserStatus.UNAVAILABLE) {
             "${aiStatus.summary} · $detail"
         } else {
             aiStatus.summary
         }
-        return TestParseResult(
-            candidate = fallback,
-            source = ParseSource.HEURISTIC,
-            diagnostic = diag
-        )
     }
 
     /** Pre-binds the AI backend; call from a background thread. */
@@ -237,49 +201,35 @@ class TransactionSyncEngine(
         const val RAW_TEXT_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
     }
 
-    private suspend fun parseSingleNotification(
-        raw: RawNotificationRecord,
-        useAi: Boolean
-    ): Pair<RawNotificationStatus, String?> {
-        var fallbackReason: String? = null
-
-        if (useAi) {
-            val aiOutcome = aiParser.parse(raw.appLabel, raw.title, raw.body)
-            // Never record a heuristic fallback for a job that was cancelled mid-parse.
-            currentCoroutineContext().ensureActive()
-            when (aiOutcome) {
-                is AiParseOutcome.Parsed -> {
-                    val candidate = aiOutcome.candidate
-                    if (!candidate.isTransaction || candidate.amountMinor == null) {
-                        db.updateRawNotificationStatus(raw.id, RawNotificationStatus.IGNORED, null)
-                        return RawNotificationStatus.IGNORED to null
-                    }
-                    saveTransaction(raw, candidate, ParseSource.AI)
-                    db.updateRawNotificationStatus(raw.id, RawNotificationStatus.PARSED_AI, null)
-                    return RawNotificationStatus.PARSED_AI to null
-                }
-
-                is AiParseOutcome.Failed -> fallbackReason = aiOutcome.reason
-                is AiParseOutcome.Unavailable -> fallbackReason = aiOutcome.reason
+    private suspend fun parseSingleNotification(raw: RawNotificationRecord, useAi: Boolean): Pair<RawNotificationStatus, String?> {
+        val aiOutcome = if (useAi) {
+            aiParser.parse(raw.appLabel, raw.title, raw.body).also {
+                // Never record a heuristic fallback for a job that was cancelled mid-parse.
+                currentCoroutineContext().ensureActive()
             }
+        } else {
+            null
+        }
+        // An AI verdict (even "not a transaction") is final; otherwise fall back to the heuristic parser.
+        val heuristic = { HeuristicTransactionParser.parse(raw.appLabel, raw.title, raw.body) }
+        val (candidate, source, fallbackReason) = when (aiOutcome) {
+            is AiParseOutcome.Parsed -> Triple(aiOutcome.candidate, ParseSource.AI, null)
+            is AiParseOutcome.Failed -> Triple(heuristic(), ParseSource.HEURISTIC, aiOutcome.reason)
+            is AiParseOutcome.Unavailable -> Triple(heuristic(), ParseSource.HEURISTIC, aiOutcome.reason)
+            null -> Triple(heuristic(), ParseSource.HEURISTIC, null)
         }
 
-        val heuristic = HeuristicTransactionParser.parse(raw.appLabel, raw.title, raw.body)
-        if (!heuristic.isTransaction || heuristic.amountMinor == null) {
-            db.updateRawNotificationStatus(raw.id, RawNotificationStatus.IGNORED, fallbackReason)
-            return RawNotificationStatus.IGNORED to fallbackReason
+        val status = when {
+            !candidate.isTransaction || candidate.amountMinor == null -> RawNotificationStatus.IGNORED
+            source == ParseSource.AI -> RawNotificationStatus.PARSED_AI
+            else -> RawNotificationStatus.PARSED_LOCAL
         }
-
-        saveTransaction(raw, heuristic, ParseSource.HEURISTIC)
-        db.updateRawNotificationStatus(raw.id, RawNotificationStatus.PARSED_LOCAL, fallbackReason)
-        return RawNotificationStatus.PARSED_LOCAL to fallbackReason
+        if (status != RawNotificationStatus.IGNORED) saveTransaction(raw, candidate, source)
+        db.updateRawNotificationStatus(raw.id, status, fallbackReason)
+        return status to fallbackReason
     }
 
-    private fun saveTransaction(
-        raw: RawNotificationRecord,
-        candidate: ParsedTransactionCandidate,
-        source: ParseSource
-    ) {
+    private fun saveTransaction(raw: RawNotificationRecord, candidate: ParsedTransactionCandidate, source: ParseSource) {
         val amountMinor = candidate.amountMinor ?: return
         db.upsertTransaction(
             TransactionRecord(

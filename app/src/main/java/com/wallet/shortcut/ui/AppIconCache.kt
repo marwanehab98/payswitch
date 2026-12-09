@@ -17,9 +17,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import com.wallet.shortcut.AppDispatchers
 import com.wallet.shortcut.R
 import com.wallet.shortcut.WalletDiscoveryRepository
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -61,7 +61,7 @@ internal fun AppIconOrFallback(packageName: String) {
     val bitmapState = remember(packageName) { mutableStateOf(AppIconCache.peek(packageName)) }
     LaunchedEffect(packageName) {
         if (bitmapState.value == null && !AppIconCache.isKnownMissing(packageName)) {
-            bitmapState.value = withContext(Dispatchers.IO) { AppIconCache.load(context, packageName) }
+            bitmapState.value = withContext(AppDispatchers.io) { AppIconCache.load(context, packageName) }
         }
     }
 

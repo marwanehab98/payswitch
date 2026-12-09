@@ -183,11 +183,7 @@ internal fun GroupedToggleRow(
 }
 
 @Composable
-internal fun IconBadge(
-    @DrawableRes iconRes: Int,
-    containerColor: Color,
-    contentColor: Color
-) {
+internal fun IconBadge(@DrawableRes iconRes: Int, containerColor: Color, contentColor: Color) {
     Box(
         modifier = Modifier
             .size(40.dp)
@@ -235,10 +231,7 @@ internal fun bottomGroupShape(): Shape = BottomGroupShape
 internal fun singleGroupShape(): Shape = SingleGroupShape
 
 @Composable
-internal fun TopEdgeFadeScrim(
-    pageBackground: Color,
-    modifier: Modifier = Modifier
-) {
+internal fun TopEdgeFadeScrim(pageBackground: Color, modifier: Modifier = Modifier) {
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(
         modifier = modifier
@@ -258,10 +251,7 @@ internal fun TopEdgeFadeScrim(
 }
 
 @Composable
-internal fun BottomEdgeFadeScrim(
-    pageBackground: Color,
-    modifier: Modifier = Modifier
-) {
+internal fun BottomEdgeFadeScrim(pageBackground: Color, modifier: Modifier = Modifier) {
     val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(
         modifier = modifier
